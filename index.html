@@ -63,7 +63,7 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:4px;padding:0 
 </style></head>
 <body>
 <header>
-  <h1>Cartwall</h1><span class="sp"></span>
+  <h1>Cartwall</h1><span id="loadMsg" class="small"></span><span class="sp"></span>
   <label class="btn pri" for="file" id="impBtn">＋ Import</label>
   <button id="editBtn">Edit</button>
   <button id="setBtn" aria-label="Settings">⚙</button>
@@ -96,7 +96,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ctx=new (window.AudioContext||window.webkitAudioContext)();
 try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
 const master=ctx.createGain(); master.connect(ctx.destination);
-const buffers={}, peaksCache={}, playing={};
+const buffers={}, playing={}, loading={};
 let state, editMode=false, paused=false, npOpen=true, edId=null;
 
 function unlock(){ if(ctx.state!=='running' && !paused) ctx.resume().catch(()=>{}); }
@@ -118,22 +118,51 @@ let saveT; function save(){clearTimeout(saveT);saveT=setTimeout(()=>put('kv','st
 /* ---------- model ---------- */
 const newBoard=(name,color)=>({id:uid(),name,color,tracks:[]});
 function defState(){const b=newBoard('Board 1',COLORS[5]);
-  return{boards:[b],tracks:{},active:b.id,defaults:{volume:1,fadeIn:0,fadeOut:0,loop:false,solo:false,globalFade:3,tapMode:'instant'}}}
+  return{boards:[b],tracks:{},active:b.id,defaults:{volume:1,fadeIn:0,fadeOut:0,loop:false,solo:false,globalFade:3,tapMode:'instant',streamOver:60}}}
 const board=()=>state.boards.find(b=>b.id===state.active)||state.boards[0];
 const boardOf=id=>state.boards.find(b=>b.tracks.includes(id));
 
-function seg(t,buf){const D=buf.duration;const i=clamp(t.inPt||0,0,D);let o=t.outPt>0?Math.min(t.outPt,D):D;if(o<=i+0.01)o=D;return[i,o]}
-function pos(p){let e=ctx.currentTime-p.t0+p.offset;if(p.loop)e=e%p.len;return clamp(e,0,p.len)}
+function seg(t){const D=t.duration||0;const i=clamp(t.inPt||0,0,D);let o=t.outPt>0?Math.min(t.outPt,D):D;if(o<=i+0.01)o=D;return[i,o]}
+function pos(p){if(p.stream)return clamp((p.el?p.el.currentTime:0)-p.i,0,p.len);let e=ctx.currentTime-p.t0+p.offset;if(p.loop)e=e%p.len;return clamp(e,0,p.len)}
+
+/* ---------- memory: only the current board is decoded; long tracks stream ---------- */
+const MEM_SAFE=300; // MB of decoded audio that is comfortable on a 2 GB Fire HD 10
+const PEAK_N=600;
+const isStream=t=>state.defaults.streamOver>0&&(t.duration||0)>state.defaults.streamOver;
+function computeMeta(t,b){t.duration=b.duration;t.ch=b.numberOfChannels;const c=b.getChannelData(0),st=Math.ceil(c.length/PEAK_N),u=new Uint8Array(PEAK_N);
+  for(let x=0;x<PEAK_N;x++){let m=0;const s0=x*st,e=Math.min(s0+st,c.length);for(let j=s0;j<e;j+=16){const v=Math.abs(c[j]);if(v>m)m=v}u[x]=Math.min(255,Math.round(m*255))}
+  let bin='';for(let k=0;k<u.length;k++)bin+=String.fromCharCode(u[k]);t.peaks=btoa(bin);t.missing=false}
+const peakCache={};
+function peaksOf(t){if(!t.peaks)return null;const c=peakCache[t.id];if(c&&c.src===t.peaks)return c.u;const b=atob(t.peaks),u=new Uint8Array(b.length);for(let k=0;k<b.length;k++)u[k]=b.charCodeAt(k);peakCache[t.id]={src:t.peaks,u};return u}
+function loadBuf(id){if(buffers[id])return Promise.resolve(buffers[id]);if(loading[id])return loading[id];
+  loading[id]=(async()=>{const t=state.tracks[id];try{const ab=await get('audio',id);if(!ab){if(t)t.missing=true;return null}
+    const b=await decode(ab);if(t&&(!t.peaks||!t.duration)){computeMeta(t,b);save()}if(!state.tracks[id])return null;buffers[id]=b;return b}
+    catch(e){if(t)t.missing=true;return null}})().finally(()=>{delete loading[id]});return loading[id]}
+function wantedIds(){const w=new Set();for(const id of board().tracks){const t=state.tracks[id];if(!t)continue;w.add(id);
+    for(const a of t.automations||[])if(a.action==='play')w.add(a.target)}
+  for(const id in playing)w.add(id);return w}
+let loadGen=0;
+async function loadBoard(){const gen=++loadGen,w=wantedIds();
+  for(const id in buffers){const t=state.tracks[id];if(!playing[id]&&(!w.has(id)||!t||isStream(t)))delete buffers[id]}
+  const need=[...w].filter(id=>state.tracks[id]&&!buffers[id]&&!state.tracks[id].missing&&!isStream(state.tracks[id]));let k=0;
+  for(const id of need){if(gen!==loadGen)return;$('#loadMsg').textContent=`Loading ${++k}/${need.length}`;await loadBuf(id)}
+  if(gen!==loadGen)return;$('#loadMsg').textContent='';renderGrid();
+  const mb=memMB();if(mb>MEM_SAFE)toast(`This board holds ${Math.round(mb)} MB of audio, above the ~${MEM_SAFE} MB safe level for this tablet. Stream long tracks (Settings) or split the board.`)}
+function memMB(){let b=0;for(const id in buffers){const x=buffers[id];b+=x.length*x.numberOfChannels*4}return b/1048576}
+function switchBoard(id){state.active=id;save();render();loadBoard()}
 
 /* ---------- engine ---------- */
 function play(id,offset=0,fresh=true){
-  const t=state.tracks[id],buf=buffers[id];
-  if(!t)return; if(!buf){toast('Audio missing for “'+t.name+'” — delete and re-import it');return}
-  if(paused){paused=false;ctx.resume()} else unlock();
+  const t=state.tracks[id];if(!t)return;
+  if(t.missing){toast('Audio missing for “'+t.name+'” — delete and re-import it');renderGrid();return}
+  if(isStream(t))return playStream(id,offset,fresh);
+  const buf=buffers[id];
+  if(!buf){if(loading[id])return;$('#loadMsg').textContent='Loading…';loadBuf(id).then(b=>{$('#loadMsg').textContent='';if(b)play(id,offset,fresh);else{toast('Audio missing for “'+t.name+'”');renderGrid()}});return}
+  if(paused)resumeAll(); else unlock();
   const keepVol=!fresh&&playing[id]?playing[id].liveVol:null;
   if(playing[id])kill(id);
   if(t.solo&&fresh)for(const k in playing)if(k!==id)stop(k,false);
-  const[i,o]=seg(t,buf),len=o-i; offset=clamp(offset,0,len-0.02);
+  const[i,o]=seg(t),len=o-i; offset=clamp(offset,0,len-0.02);
   const src=ctx.createBufferSource();src.buffer=buf;
   const env=ctx.createGain(),vol=ctx.createGain(),an=ctx.createAnalyser();an.fftSize=512;
   vol.gain.value=keepVol??t.volume;
@@ -151,20 +180,54 @@ function play(id,offset=0,fresh=true){
   if(fresh)fire(id,'start');
   render();
 }
-function kill(id){const p=playing[id];if(!p)return;delete playing[id];p.manual=true;try{p.src.onended=null;p.src.stop()}catch(e){}}
+function kill(id){const p=playing[id];if(!p)return;delete playing[id];p.manual=true;if(p.stream){cleanStream(p);return}try{p.src.onended=null;p.src.stop()}catch(e){}}
+
+/* streamed playback for long tracks: plays from the file, so it barely uses memory */
+function cleanStream(p){try{p.el.pause();p.el.removeAttribute('src');p.el.load()}catch(e){}try{p.src.disconnect()}catch(e){}if(p.url)URL.revokeObjectURL(p.url)}
+function streamEnd(id,p){if(playing[id]!==p)return;delete playing[id];cleanStream(p);if(!p.manual)fire(id,'end');render()}
+async function playStream(id,offset,fresh){
+  const t=state.tracks[id];if(paused)resumeAll();else unlock();
+  const keepVol=!fresh&&playing[id]?playing[id].liveVol:null;
+  if(playing[id])kill(id);
+  if(t.solo&&fresh)for(const k in playing)if(k!==id)stop(k,false);
+  const[i,o]=seg(t),len=o-i;offset=clamp(offset,0,len-0.05);
+  const el=new Audio();el.preload='auto';
+  const src=ctx.createMediaElementSource(el),env=ctx.createGain(),vol=ctx.createGain(),an=ctx.createAnalyser();an.fftSize=512;
+  vol.gain.value=keepVol??t.volume;src.connect(env);env.connect(vol);vol.connect(an);an.connect(master);
+  const p={stream:true,el,src,env,vol,an,i,o,len,offset,loop:t.loop,manual:false,stopping:false,fading:false,liveVol:keepVol??t.volume,data:new Float32Array(512),url:null};
+  playing[id]=p;if(fresh)fire(id,'start');render();
+  const ab=await get('audio',id);if(playing[id]!==p)return;
+  if(!ab){delete playing[id];cleanStream(p);t.missing=true;toast('Audio missing for “'+t.name+'”');render();return}
+  p.url=URL.createObjectURL(new Blob([ab]));el.src=p.url;
+  await new Promise(r=>{el.addEventListener('loadedmetadata',r,{once:true});el.addEventListener('error',r,{once:true})});
+  if(playing[id]!==p)return;
+  el.loop=t.loop&&i<0.05&&o>=(el.duration||t.duration)-0.05;
+  try{el.currentTime=i+offset}catch(e){}
+  const now=ctx.currentTime;
+  if(t.fadeIn>0&&offset===0){env.gain.setValueAtTime(0,now);env.gain.linearRampToValueAtTime(1,now+t.fadeIn)}else env.gain.setValueAtTime(1,now);
+  el.onended=()=>streamEnd(id,p);
+  try{await el.play()}catch(e){if(playing[id]===p){toast('Couldn’t play “'+t.name+'”');kill(id);render()}}}
+setInterval(()=>{for(const id in playing){const p=playing[id];if(!p.stream||!p.el||!p.url||p.el.paused)continue;
+  const t=state.tracks[id]||{},ct=p.el.currentTime;
+  if(ct>=p.o-0.03){if(p.loop&&!p.el.loop){p.el.currentTime=p.i}else if(!p.loop)streamEnd(id,p);continue}
+  if(!p.loop&&t.fadeOut>0&&!p.fading&&!p.stopping&&p.o-ct<=t.fadeOut){p.fading=true;const g=p.env.gain,now=ctx.currentTime,v=g.value;
+    g.cancelScheduledValues(now);g.setValueAtTime(v,now);g.linearRampToValueAtTime(0,now+Math.max(0.01,p.o-ct))}}},30);
+function resumeAll(){paused=false;ctx.resume().catch(()=>{});for(const id in playing){const p=playing[id];if(p.stream&&p.url&&!p.stopping)p.el.play().catch(()=>{})}}
 function stop(id,useFade=true,fadeLen){
   const p=playing[id];if(!p||p.stopping)return;
   const t=state.tracks[id];const f=fadeLen!=null?fadeLen:(useFade?t.fadeOut:0);
   p.manual=true;p.stopping=true;const now=ctx.currentTime;
-  if(f>0){const g=p.env.gain;const v=g.value;g.cancelScheduledValues(now);g.setValueAtTime(v,now);g.linearRampToValueAtTime(0,now+f);try{p.src.stop(now+f)}catch(e){}}
+  if(p.stream){const end=()=>{if(playing[id]===p){delete playing[id];cleanStream(p);render()}};
+    if(f>0){const g=p.env.gain,v=g.value;g.cancelScheduledValues(now);g.setValueAtTime(v,now);g.linearRampToValueAtTime(0,now+f);setTimeout(end,f*1000+40)}else end()}
+  else if(f>0){const g=p.env.gain;const v=g.value;g.cancelScheduledValues(now);g.setValueAtTime(v,now);g.linearRampToValueAtTime(0,now+f);try{p.src.stop(now+f)}catch(e){}}
   else{try{p.src.stop()}catch(e){}}
   fire(id,'stop');render();
 }
 function tap(id){const p=playing[id];if(p&&!p.stopping)stop(id);else play(id)}
-function stopAll(){for(const k in playing)stop(k,false);if(paused){paused=false;ctx.resume()}render()}
-function fadeAll(){if(paused){paused=false;ctx.resume()}for(const k in playing)stop(k,true,state.defaults.globalFade||3)}
+function stopAll(){for(const k in playing)stop(k,false);if(paused)resumeAll();render()}
+function fadeAll(){if(paused)resumeAll();for(const k in playing)stop(k,true,state.defaults.globalFade||3)}
 async function togglePause(){if(!Object.keys(playing).length&&!paused)return;
-  if(paused){paused=false;await ctx.resume()}else{paused=true;await ctx.suspend()}render()}
+  if(paused)resumeAll();else{paused=true;for(const id in playing){const p=playing[id];if(p.stream)p.el.pause()}await ctx.suspend()}render()}
 
 function fire(id,when){const t=state.tracks[id];if(!t)return;
   for(const a of t.automations||[]){
@@ -180,13 +243,15 @@ function fire(id,when){const t=state.tracks[id];if(!t)return;
 async function importFiles(files){
   unlock();let n=0;const b=board(),d=state.defaults;
   for(const f of files){try{
+    $('#loadMsg').textContent=`Importing ${n+1}/${files.length}`;
     const ab=await f.arrayBuffer();const buf=await decode(ab.slice(0));const id=uid();
-    buffers[id]=buf;await put('audio',id,ab);
-    state.tracks[id]={id,name:f.name.replace(/\.[^.]+$/,''),color:COLORS[b.tracks.length%COLORS.length],
+    await put('audio',id,ab);
+    const t={id,name:f.name.replace(/\.[^.]+$/,''),color:COLORS[b.tracks.length%COLORS.length],
       volume:d.volume,fadeIn:d.fadeIn,fadeOut:d.fadeOut,loop:d.loop,solo:d.solo,inPt:0,outPt:0,automations:[]};
+    computeMeta(t,buf);state.tracks[id]=t;if(!isStream(t))buffers[id]=buf;
     b.tracks.push(id);n++;
   }catch(e){toast('Couldn’t read '+f.name)}}
-  save();render();if(n)toast(`Added ${n} track${n>1?'s':''} to ${b.name}`);
+  $('#loadMsg').textContent='';save();render();if(n)toast(`Added ${n} track${n>1?'s':''} to ${b.name}`);if(memMB()>MEM_SAFE)toast(`This board now holds ${Math.round(memMB())} MB of audio, above the ~${MEM_SAFE} MB safe level. Consider streaming long tracks (Settings).`)
 }
 
 /* ---------- render ---------- */
@@ -200,7 +265,7 @@ function renderBoards(){
 function renderGrid(){const b=board(),g=$('#grid');
   if(!b.tracks.length){g.innerHTML=`<div class="empty">No tracks on “${esc(b.name)}” yet.<br><br><label class="btn pri" for="file">Import audio</label><p class="small">MP3, WAV, M4A, AAC… pick several at once.</p></div>`;return}
   g.innerHTML=b.tracks.map((id,i)=>{const t=state.tracks[id];if(!t)return'';const p=playing[id];
-    const tags=[t.loop?'⟲ loop':'',t.solo?'solo':'',(t.automations||[]).length?'⚡':'',buffers[id]?'':'⚠ missing'].filter(Boolean).join(' · ');
+    const tags=[t.loop?'⟲ loop':'',t.solo?'solo':'',(t.automations||[]).length?'⚡':'',isStream(t)?'stream':'',t.missing?'⚠ missing':''].filter(Boolean).join(' · ');
     return`<button class="tile ${p&&!p.stopping?'play':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}">
       <span class="key">${(KEYS[i]||'').toUpperCase()}</span><span class="nm">${esc(t.name)}</span><span class="meta">${tags}</span><span class="bar"></span></button>`}).join('')}
 function renderNP(){const ids=Object.keys(playing);
@@ -262,9 +327,9 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
   $('#prev').onclick=()=>tap(edId);
   $('#trimReset').onclick=()=>{T().inPt=0;T().outPt=0;save();drawWave()};
   const c=$('#wave');
-  const xToT=e=>{const r=c.getBoundingClientRect();return clamp((e.clientX-r.left)/r.width,0,1)*buffers[edId].duration};
-  const setH=v=>{const t=T(),b=buffers[edId],[i,o]=seg(t,b);if(handle==='in')t.inPt=Math.min(v,o-0.05);else{t.outPt=Math.max(v,i+0.05);if(t.outPt>=b.duration-0.001)t.outPt=0}drawWave()};
-  c.onpointerdown=e=>{if(!buffers[edId])return;c.setPointerCapture(e.pointerId);const[i,o]=seg(T(),buffers[edId]),v=xToT(e);handle=Math.abs(v-i)<=Math.abs(v-o)?'in':'out';setH(v)};
+  const xToT=e=>{const r=c.getBoundingClientRect();return clamp((e.clientX-r.left)/r.width,0,1)*(T().duration||0)};
+  const setH=v=>{const t=T(),[i,o]=seg(t);if(handle==='in')t.inPt=Math.min(v,o-0.05);else{t.outPt=Math.max(v,i+0.05);if(t.outPt>=t.duration-0.001)t.outPt=0}drawWave()};
+  c.onpointerdown=e=>{if(!T().duration||!T().peaks)return;c.setPointerCapture(e.pointerId);const[i,o]=seg(T()),v=xToT(e);handle=Math.abs(v-i)<=Math.abs(v-o)?'in':'out';setH(v)};
   c.onpointermove=e=>{if(handle)setH(xToT(e))};
   c.onpointerup=c.onpointercancel=()=>{if(handle){handle=null;save()}};
   $('#addAuto').onclick=()=>{const o=Object.keys(state.tracks).filter(k=>k!==edId);if(!o.length){toast('Import another track first');return}
@@ -273,12 +338,12 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
   $('#autos').onclick=e=>{if(!e.target.matches('[data-del]'))return;T().automations.splice(+e.target.closest('.auto').dataset.k,1);save();renderAutos();renderGrid()};
   const move=dir=>{const b=boardOf(edId),k=b.tracks.indexOf(edId),j=k+dir;if(j<0||j>=b.tracks.length)return;[b.tracks[k],b.tracks[j]]=[b.tracks[j],b.tracks[k]];save();renderGrid()};
   $('#mvL').onclick=()=>move(-1);$('#mvR').onclick=()=>move(1);
-  $('#mvB').onchange=e=>{const from=boardOf(edId),to=state.boards.find(b=>b.id===e.target.value);if(!to||to===from)return;from.tracks.splice(from.tracks.indexOf(edId),1);to.tracks.push(edId);save();render();toast('Moved to '+to.name)};
+  $('#mvB').onchange=e=>{const from=boardOf(edId),to=state.boards.find(b=>b.id===e.target.value);if(!to||to===from)return;from.tracks.splice(from.tracks.indexOf(edId),1);to.tracks.push(edId);save();render();loadBoard();toast('Moved to '+to.name)};
   $('#dup').onclick=async()=>{const t=T(),id=uid(),b=boardOf(edId);state.tracks[id]=JSON.parse(JSON.stringify({...t,id,name:t.name+' copy'}));
-    buffers[id]=buffers[edId];const ab=await get('audio',edId);if(ab)await put('audio',id,ab);b.tracks.splice(b.tracks.indexOf(edId)+1,0,id);save();render();toast('Duplicated')};
+    if(buffers[edId])buffers[id]=buffers[edId];const ab=await get('audio',edId);if(ab)await put('audio',id,ab);b.tracks.splice(b.tracks.indexOf(edId)+1,0,id);save();render();toast('Duplicated')};
   let armed=false;
   $('#delT').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to delete';return}
-    const id=edId;kill(id);for(const b of state.boards)b.tracks=b.tracks.filter(x=>x!==id);delete state.tracks[id];delete buffers[id];del('audio',id);
+    const id=edId;kill(id);for(const b of state.boards)b.tracks=b.tracks.filter(x=>x!==id);delete state.tracks[id];delete buffers[id];delete peakCache[id];del('audio',id);
     for(const k in state.tracks)state.tracks[k].automations=(state.tracks[k].automations||[]).filter(a=>a.target!==id);
     save();d.close();render()};
   d.showModal();renderAutos();requestAnimationFrame(drawWave);
@@ -292,13 +357,13 @@ function renderAutos(){const t=state.tracks[edId],others=Object.values(state.tra
     ${a.action==='volume'?`to <input data-f="value" type="number" min="0" max="100" value="${a.value??30}" style="width:58px">%`:''}
     <span class="sp"></span><button type="button" data-del aria-label="Remove">✕</button></div>`).join('')
     ||'<div class="small">Example: when a voiceover starts → set the music bed to 30%. When it ends → set it back to 100%.</div>'}
-function peaks(id,w){const key=id+':'+w;if(peaksCache[key])return peaksCache[key];const ch=buffers[id].getChannelData(0),step=Math.ceil(ch.length/w),out=new Float32Array(w);
-  for(let x=0;x<w;x++){let m=0;const s=x*step,e=Math.min(s+step,ch.length);for(let j=s;j<e;j+=8){const v=Math.abs(ch[j]);if(v>m)m=v}out[x]=m}return peaksCache[key]=out}
-function drawWave(){const c=$('#wave');if(!c||!edId)return;const b=buffers[edId],t=state.tracks[edId];if(!t)return;
+function drawWave(){const c=$('#wave');if(!c||!edId)return;const t=state.tracks[edId];if(!t)return;
   const dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w)return;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
-  if(!b){g.fillStyle='#8b93a5';g.font='13px system-ui';g.fillText('Audio missing — delete and re-import this file',10,24);return}
-  const[i,o]=seg(t,b),D=b.duration,pk=peaks(edId,Math.floor(w));
-  for(let x=0;x<pk.length;x++){const tt=x/w*D;g.fillStyle=(tt>=i&&tt<=o)?t.color:'#3a3f4b';const ph=Math.max(1,pk[x]*h*.9);g.fillRect(x,(h-ph)/2,1,ph)}
+  const pk=peaksOf(t),D=t.duration;
+  if(!pk||!D){g.fillStyle='#8b93a5';g.font='13px system-ui';g.fillText(t.missing?'Audio missing — delete and re-import this file':'Reading waveform…',10,24);
+    if(!t.missing&&!loading[edId]){const id=edId;loadBuf(id).then(()=>{if(state.tracks[id]&&(isStream(state.tracks[id])||!wantedIds().has(id))&&!playing[id])delete buffers[id];drawWave()})}return}
+  const[i,o]=seg(t);
+  for(let x=0;x<w;x++){const tt=x/w*D;g.fillStyle=(tt>=i&&tt<=o)?t.color:'#3a3f4b';const ph=Math.max(1,pk[Math.min(pk.length-1,Math.floor(x/w*pk.length))]/255*h*.9);g.fillRect(x,(h-ph)/2,1,ph)}
   g.fillStyle='#000a';g.fillRect(0,0,i/D*w,h);g.fillRect(o/D*w,0,w-o/D*w,h);
   for(const[v,lab]of[[i,'IN'],[o,'OUT']]){const x=v/D*w,L=lab==='IN';g.fillStyle='#fff';g.fillRect(x-1,0,2,h);g.fillRect(L?x:x-24,0,24,14);g.fillStyle='#000';g.font='bold 9px system-ui';g.fillText(lab,L?x+4:x-21,10)}
   const p=playing[edId];if(p){const x=(i+pos(p))/D*w;g.fillStyle='#ffd23d';g.fillRect(x-1,0,2,h)}
@@ -319,9 +384,9 @@ function openBoard(id){const b=state.boards.find(x=>x.id===id),d=$('#boardDlg');
   let armed=false;
   $('#bDel').onclick=e=>{if(state.boards.length<2){toast('You need at least one board');return}
     if(!armed){armed=true;e.target.textContent=`Tap again — deletes ${b.tracks.length} track(s)`;return}
-    for(const id of b.tracks){kill(id);delete state.tracks[id];delete buffers[id];del('audio',id);
+    for(const id of b.tracks){kill(id);delete state.tracks[id];delete buffers[id];delete peakCache[id];del('audio',id);
       for(const k in state.tracks)state.tracks[k].automations=(state.tracks[k].automations||[]).filter(a=>a.target!==id)}
-    state.boards=state.boards.filter(x=>x!==b);state.active=state.boards[0].id;save();d.close();render()};
+    state.boards=state.boards.filter(x=>x!==b);d.close();switchBoard(state.boards[0].id)};
   d.showModal()}
 
 /* ---------- settings ---------- */
@@ -335,6 +400,10 @@ function openSettings(){const s=state.defaults,d=$('#setDlg');
   <h3>Playing</h3>
   <div class="row"><label class="l">Tiles fire</label><select id="dTap"><option value="instant" ${s.tapMode==='instant'?'selected':''}>Instantly on touch</option><option value="release" ${s.tapMode!=='instant'?'selected':''}>When you lift your finger</option></select></div>
   <p class="small">Instant is best for tight cues. If you scroll the board and a tile fires by mistake, it is cancelled straight away.</p>
+  <h3>Memory</h3>
+  <p class="small">Audio loaded now: <b>${Math.round(memMB())} MB</b> (this board only). Comfortable on this tablet: about ${MEM_SAFE} MB. Other boards load when you open them.</p>
+  <div class="row"><label class="l">Stream tracks</label><select id="dStr">${[[0,'Never'],[30,'Longer than 30 s'],[60,'Longer than 1 min'],[120,'Longer than 2 min']].map(([v,l])=>`<option value="${v}" ${+s.streamOver===v?'selected':''}>${l}</option>`).join('')}</select></div>
+  <p class="small">Streamed tracks play straight from the file and use almost no memory. They start a fraction of a second later, and loops may have a tiny gap, so they suit music beds rather than quick cues. If Spotify pauses when a streamed track plays, set this to Never.</p>
   <h3>Global</h3>
   <div class="row"><label class="l">“Fade” button length (s)</label><input type="number" id="dGf" min="0.1" step="0.5" value="${s.globalFade}"></div>
   <h3>Keyboard</h3>
@@ -352,6 +421,7 @@ function openSettings(){const s=state.defaults,d=$('#setDlg');
   $('#dSolo').onchange=e=>S('solo',e.target.checked);
   $('#bkBtn').onclick=()=>{d.close();backup()};
   $('#rsBtn').onclick=()=>{$('#rsWrap').innerHTML='<label class="btn danger" for="restoreFile">Tap again: choose file (replaces everything here)</label>'};
+  $('#dStr').onchange=e=>{S('streamOver',+e.target.value);render();loadBoard()};
   $('#dTap').onchange=e=>S('tapMode',e.target.value);
   $('#dGf').onchange=e=>S('globalFade',Math.max(0.1,+e.target.value||3));
   d.showModal()}
@@ -365,16 +435,11 @@ const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;fo
 function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC_T[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
 function audioExt(u){const s=String.fromCharCode(...u.slice(0,12));if(s.startsWith('RIFF'))return'wav';if(s.startsWith('ID3')||(u[0]===0xFF&&(u[1]&0xE0)===0xE0))return'mp3';
   if(s.slice(4,8)==='ftyp')return'm4a';if(s.startsWith('OggS'))return'ogg';if(s.startsWith('fLaC'))return'flac';if(s.startsWith('FORM'))return'aiff';return'bin'}
-function makeZip(files){const enc=new TextEncoder(),parts=[],central=[];let off=0;
-  for(const f of files){const nm=enc.encode(f.name),crc=crc32(f.data),sz=f.data.length;
-    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);
-    h.setUint32(14,crc,true);h.setUint32(18,sz,true);h.setUint32(22,sz,true);h.setUint16(26,nm.length,true);parts.push(h.buffer,nm,f.data);
-    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,0x21,true);
-    c.setUint32(16,crc,true);c.setUint32(20,sz,true);c.setUint32(24,sz,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);central.push(c.buffer,nm);
-    off+=30+nm.length+sz}
-  const cd=central.reduce((a,b)=>a+b.byteLength,0),e=new DataView(new ArrayBuffer(22));
-  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cd,true);e.setUint32(16,off,true);
-  return new Blob([...parts,...central,e.buffer],{type:'application/zip'})}
+function zipHdr(nm,crc,sz){const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);
+  h.setUint32(14,crc,true);h.setUint32(18,sz,true);h.setUint32(22,sz,true);h.setUint16(26,nm.length,true);return new Uint8Array(h.buffer)}
+function zipCen(nm,crc,sz,off){const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,0x21,true);
+  c.setUint32(16,crc,true);c.setUint32(20,sz,true);c.setUint32(24,sz,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);return new Uint8Array(c.buffer)}
+function zipEnd(n,cdSize,cdOff){const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,n,true);e.setUint16(10,n,true);e.setUint32(12,cdSize,true);e.setUint32(16,cdOff,true);return new Uint8Array(e.buffer)}
 async function readZip(file){
   const tail=new DataView(await file.slice(Math.max(0,file.size-65557)).arrayBuffer());let p=-1;
   for(let i=tail.byteLength-22;i>=0;i--)if(tail.getUint32(i,true)===0x06054b50){p=i;break}
@@ -387,24 +452,26 @@ async function readZip(file){
     const lh=new DataView(await file.slice(e.lo,e.lo+30).arrayBuffer()),st=e.lo+30+lh.getUint16(26,true)+lh.getUint16(28,true);
     return file.slice(st,st+e.size).arrayBuffer()}}}
 function b64of(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(blob)})}
-async function deliver(blob,fname){
-  if(window.CartwallNative){ // installed Android app
-    if(!CartwallNative.begin())throw Error('couldn’t start writing');
-    const CH=786432;
-    for(let o=0;o<blob.size;o+=CH){if(!CartwallNative.append(await b64of(blob.slice(o,o+CH))))throw Error('couldn’t write the file');setBusy(`Preparing backup… ${Math.round(o/blob.size*100)}%`)}
-    hideBusy();return await new Promise(res=>{window.__cwSaved=res;CartwallNative.finish(fname)})}
-  let api=null;try{api=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){}
-  if(api){hideBusy();try{await api.save({filename:fname,data:blob});return true}catch(e){if(e&&e.code==='declined')return false;throw Error(e&&e.code==='host_unavailable'?'this view can’t save files — open it in a browser or use the installed app':'saving isn’t available here ('+((e&&e.code)||'error')+')')}}
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return true}
+// Where backup bytes go: straight to Android in chunks (installed app), or into a Blob (browser).
+function makeSink(){
+  if(window.CartwallNative){if(!CartwallNative.begin())throw Error('couldn’t start writing');const CH=786432;
+    return{async write(u){for(let o=0;o<u.length;o+=CH){if(!CartwallNative.append(await b64of(new Blob([u.subarray(o,o+CH)]))))throw Error('couldn’t write the file')}},
+      async finish(fname){hideBusy();return await new Promise(res=>{window.__cwSaved=res;CartwallNative.finish(fname)})}}}
+  const parts=[];
+  return{async write(u){parts.push(u)},async finish(fname){const blob=new Blob(parts,{type:'application/zip'});
+    let api=null;try{api=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){}
+    if(api){hideBusy();try{await api.save({filename:fname,data:blob});return true}catch(e){if(e&&e.code==='declined')return false;throw Error(e&&e.code==='host_unavailable'?'this view can’t save files — open it in a browser or use the installed app':'saving isn’t available here ('+((e&&e.code)||'error')+')')}}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return true}}}
 async function backup(){
   if(backupBusy)return;backupBusy=true;showBusy('Preparing backup…');
-  try{const files=[],map={},used=new Set();let i=0;const ids=Object.keys(state.tracks);
-    for(const id of ids){setBusy(`Collecting sounds… ${++i}/${ids.length}`);const ab=await get('audio',id);if(!ab)continue;const u=new Uint8Array(ab),ext=audioExt(u);
+  try{const sink=makeSink(),enc=new TextEncoder(),cen=[],map={},used=new Set();let off=0,n=0,i=0;const ids=Object.keys(state.tracks);
+    const add=async(name,u)=>{const nm=enc.encode(name),crc=crc32(u);await sink.write(zipHdr(nm,crc,u.length));await sink.write(nm);await sink.write(u);cen.push(zipCen(nm,crc,u.length,off),nm);off+=30+nm.length+u.length;n++};
+    for(const id of ids){setBusy(`Backing up sounds… ${++i}/${ids.length}`);const ab=await get('audio',id);if(!ab)continue;const u=new Uint8Array(ab),ext=audioExt(u);
       const base=(state.tracks[id].name||'track').replace(/[^\w\- ]+/g,'').trim().slice(0,40)||'track';let fn=`audio/${base}.${ext}`,k=2;
-      while(used.has(fn))fn=`audio/${base} (${k++}).${ext}`;used.add(fn);map[id]=fn;files.push({name:fn,data:u})}
-    files.unshift({name:'cartwall.json',data:new TextEncoder().encode(JSON.stringify({app:'Cartwall',format:1,created:new Date().toISOString(),state,audio:map},null,1))});
-    setBusy('Packing backup…');await new Promise(r=>setTimeout(r,30));
-    const ok=await deliver(makeZip(files),`Cartwall backup ${new Date().toISOString().slice(0,10)}.zip`);
+      while(used.has(fn))fn=`audio/${base} (${k++}).${ext}`;used.add(fn);map[id]=fn;await add(fn,u)}
+    await add('cartwall.json',enc.encode(JSON.stringify({app:'Cartwall',format:1,created:new Date().toISOString(),state,audio:map},null,1)));
+    const cdSize=cen.reduce((a,b)=>a+b.length,0);for(const c of cen)await sink.write(c);await sink.write(zipEnd(n,cdSize,off));
+    const ok=await sink.finish(`Cartwall backup ${new Date().toISOString().slice(0,10)}.zip`);
     if(ok){state.lastBackup=Date.now();save();toast('Backup saved')}else toast('Backup cancelled');
   }catch(e){toast('Backup failed: '+(e.message||e))}finally{backupBusy=false;hideBusy()}}
 async function restore(file){
@@ -412,14 +479,14 @@ async function restore(file){
   try{const z=await readZip(file),js=await z.get('cartwall.json');if(!js)throw Error('that file isn’t a Cartwall backup');
     const meta=JSON.parse(new TextDecoder().decode(js));if(!meta.state||!Array.isArray(meta.state.boards)||!meta.state.boards.length)throw Error('the backup is damaged');
     for(const k in playing)kill(k);paused=false;ctx.resume().catch(()=>{});
-    const nb={},list=Object.entries(meta.audio||{});let i=0;
-    for(const[id,fn]of list){setBusy(`Restoring sounds… ${++i}/${list.length}`);const ab=await z.get(fn);if(!ab)continue;
-      try{nb[id]=await decode(ab.slice(0));await put('audio',id,ab)}catch(e){}}
+    const list=Object.entries(meta.audio||{});let i=0;
+    for(const[id,fn]of list){setBusy(`Restoring sounds… ${++i}/${list.length}`);const ab=await z.get(fn);if(!ab)continue;const t=meta.state.tracks[id];
+      try{if(t&&(!t.duration||!t.peaks))computeMeta(t,await decode(ab.slice(0)));await put('audio',id,ab);if(t)t.missing=false}catch(e){}}
     for(const id in state.tracks)if(!meta.state.tracks[id])await del('audio',id);
-    for(const k in buffers)delete buffers[k];Object.assign(buffers,nb);for(const k in peaksCache)delete peaksCache[k];
+    for(const k in buffers)delete buffers[k];for(const k in peakCache)delete peakCache[k];
     state=meta.state;state.defaults=Object.assign(defState().defaults,state.defaults||{});
     if(!state.boards.find(b=>b.id===state.active))state.active=state.boards[0].id;
-    save();render();toast(`Restored ${state.boards.length} board(s) and ${Object.keys(state.tracks).length} sound(s)`);
+    save();render();loadBoard();toast(`Restored ${state.boards.length} board(s) and ${Object.keys(state.tracks).length} sound(s)`);
   }catch(e){toast('Restore failed: '+(e.message||e))}finally{hideBusy()}}
 
 /* ---------- wiring ---------- */
@@ -430,8 +497,8 @@ $('#setBtn').onclick=openSettings;
 $('#stopBtn').onclick=stopAll;$('#fadeBtn').onclick=fadeAll;$('#pauseBtn').onclick=togglePause;
 $('#npCount').onclick=()=>{npOpen=!npOpen;renderNP()};
 $('#boards').onclick=e=>{const t=e.target.closest('button');if(!t)return;
-  if(t.hasAttribute('data-addb')){const b=newBoard('Board '+(state.boards.length+1),COLORS[(state.boards.length*3+5)%COLORS.length]);state.boards.push(b);state.active=b.id;save();render();openBoard(b.id);return}
-  const id=t.dataset.b;if(id===state.active)openBoard(id);else{state.active=id;save();render()}};
+  if(t.hasAttribute('data-addb')){const b=newBoard('Board '+(state.boards.length+1),COLORS[(state.boards.length*3+5)%COLORS.length]);state.boards.push(b);switchBoard(b.id);openBoard(b.id);return}
+  const id=t.dataset.b;if(id===state.active)openBoard(id);else switchBoard(id)};
 /* tiles: instant trigger on touch-down; press-and-hold to drag in Edit mode */
 const grid=$('#grid');let recent=null,hold=null,suppressClick=false;
 grid.addEventListener('contextmenu',e=>{if(e.target.closest('.tile'))e.preventDefault()});
@@ -478,7 +545,7 @@ document.addEventListener('keydown',e=>{
   if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;
   if(e.code==='Space'){e.preventDefault();stopAll();return}
   if(e.key==='Escape'){fadeAll();return}
-  if(e.key==='['||e.key===']'){const a=state.boards,k=a.indexOf(board()),j=clamp(k+(e.key===']'?1:-1),0,a.length-1);state.active=a[j].id;save();render();return}
+  if(e.key==='['||e.key===']'){const a=state.boards,k=a.indexOf(board()),j=clamp(k+(e.key===']'?1:-1),0,a.length-1);if(a[j].id!==state.active)switchBoard(a[j].id);return}
   const i=KEYS.indexOf(e.key.toLowerCase()),id=board().tracks[i];if(i>=0&&id){e.preventDefault();tap(id)}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)unlock()});
 
@@ -489,8 +556,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)unlock()})
   state=(s&&s.boards&&s.boards.length)?s:defState();
   state.defaults=Object.assign(defState().defaults,state.defaults||{});
   render();
-  for(const id in state.tracks){const ab=await get('audio',id);if(ab){try{buffers[id]=await decode(ab.slice(0))}catch(e){}}}
-  render();
+  // one-time upgrade: older libraries have no stored length/waveform, so read each sound once (one at a time)
+  const old=Object.values(state.tracks).filter(t=>!t.duration||!t.peaks);
+  if(old.length){let k=0;for(const t of old){showBusy(`Updating your library (one time only)… ${++k}/${old.length}`);await loadBuf(t.id);delete buffers[t.id]}hideBusy();save();render()}
+  await loadBoard();
   if(!db)toast('Storage unavailable — your boards won’t be saved');
   requestAnimationFrame(frame);
 })();
