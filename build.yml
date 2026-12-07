@@ -1,0 +1,259 @@
+# Cartwall: builds the Android app (APK) every time index.html changes.
+# You don't need to edit this file. Change index.html instead.
+name: Build Cartwall app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Create the Android project
+        run: |
+          set -e
+          mkdir -p android/app/src/main/assets
+          cp index.html android/app/src/main/assets/index.html
+          mkdir -p "$(dirname android/settings.gradle)"
+          cat > android/settings.gradle <<'CARTWALL_EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "Cartwall"
+          include ':app'
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/build.gradle)"
+          cat > android/build.gradle <<'CARTWALL_EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/gradle.properties)"
+          cat > android/gradle.properties <<'CARTWALL_EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/app/build.gradle)"
+          cat > android/app/build.gradle <<'CARTWALL_EOF'
+          plugins { id 'com.android.application' }
+          def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+          android {
+            namespace 'com.cartwall.app'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'com.cartwall.app'
+              minSdk 26
+              targetSdk 34
+              versionCode run.toInteger()
+              versionName "1." + run
+            }
+            signingConfigs {
+              shared { storeFile file('cartwall.keystore'); storePassword 'cartwall'; keyAlias 'cartwall'; keyPassword 'cartwall' }
+            }
+            buildTypes {
+              release { minifyEnabled false; signingConfig signingConfigs.shared }
+              debug { signingConfig signingConfigs.shared }
+            }
+            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+            lint { checkReleaseBuilds false; abortOnError false }
+          }
+          dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/app/src/main/AndroidManifest.xml)"
+          cat > android/app/src/main/AndroidManifest.xml <<'CARTWALL_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+            <uses-permission android:name="android.permission.WAKE_LOCK"/>
+            <application android:label="Cartwall" android:icon="@mipmap/ic_launcher"
+                android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true">
+              <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+                  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+            </application>
+          </manifest>
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/app/src/main/java/com/cartwall/app/MainActivity.java)"
+          cat > android/app/src/main/java/com/cartwall/app/MainActivity.java <<'CARTWALL_EOF'
+          package com.cartwall.app;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.WindowManager;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.webkit.WebViewAssetLoader;
+
+          public class MainActivity extends Activity {
+            private static final int PICK = 42;
+            private WebView web;
+            private ValueCallback<Uri[]> fileCb;
+
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              web = new WebView(this);
+              setContentView(web);
+              WebSettings s = web.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setDatabaseEnabled(true);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              s.setAllowFileAccess(false);
+              web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+              final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                  .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+              web.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                  return loader.shouldInterceptRequest(r.getUrl());
+                }
+              });
+              web.setWebChromeClient(new WebChromeClient() {
+                @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                  if (fileCb != null) fileCb.onReceiveValue(null);
+                  fileCb = cb;
+                  Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                  i.setType("audio/*");
+                  i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                  try { startActivityForResult(Intent.createChooser(i, "Choose audio files"), PICK); }
+                  catch (Exception e) { fileCb = null; return false; }
+                  return true;
+                }
+              });
+              web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+              try { startForegroundService(new Intent(this, PlaybackService.class)); } catch (Exception ignored) {}
+            }
+
+            @Override protected void onActivityResult(int req, int res, Intent data) {
+              super.onActivityResult(req, res, data);
+              if (req != PICK || fileCb == null) return;
+              Uri[] out = null;
+              if (res == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                  int n = data.getClipData().getItemCount();
+                  out = new Uri[n];
+                  for (int k = 0; k < n; k++) out[k] = data.getClipData().getItemAt(k).getUri();
+                } else if (data.getData() != null) {
+                  out = new Uri[]{ data.getData() };
+                }
+              }
+              fileCb.onReceiveValue(out);
+              fileCb = null;
+            }
+
+            // Back button sends the app to the background instead of closing it, so audio keeps going.
+            @Override public void onBackPressed() { moveTaskToBack(true); }
+
+            @Override protected void onDestroy() {
+              try { stopService(new Intent(this, PlaybackService.class)); } catch (Exception ignored) {}
+              web.destroy();
+              super.onDestroy();
+            }
+          }
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/app/src/main/java/com/cartwall/app/PlaybackService.java)"
+          cat > android/app/src/main/java/com/cartwall/app/PlaybackService.java <<'CARTWALL_EOF'
+          package com.cartwall.app;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.os.Build;
+          import android.os.IBinder;
+
+          // Keeps the app alive (and audio playing) when it is in the background.
+          public class PlaybackService extends Service {
+            @Override public IBinder onBind(Intent i) { return null; }
+
+            @Override public int onStartCommand(Intent intent, int flags, int id) {
+              NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+              nm.createNotificationChannel(new NotificationChannel("cartwall", "Cartwall playback", NotificationManager.IMPORTANCE_LOW));
+              PendingIntent pi = PendingIntent.getActivity(this, 0,
+                  new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE);
+              Notification n = new Notification.Builder(this, "cartwall")
+                  .setContentTitle("Cartwall")
+                  .setContentText("Running - audio keeps playing in the background")
+                  .setSmallIcon(android.R.drawable.ic_media_play)
+                  .setContentIntent(pi)
+                  .setOngoing(true)
+                  .build();
+              if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+              else startForeground(1, n);
+              return START_STICKY;
+            }
+          }
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/app/src/main/res/values/colors.xml)"
+          cat > android/app/src/main/res/values/colors.xml <<'CARTWALL_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources><color name="ic_bg">#0F1115</color></resources>
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/app/src/main/res/drawable/ic_fg.xml)"
+          cat > android/app/src/main/res/drawable/ic_fg.xml <<'CARTWALL_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#0090FF" android:pathData="M33,33h19v19h-19z"/>
+            <path android:fillColor="#E5484D" android:pathData="M56,33h19v19h-19z"/>
+            <path android:fillColor="#46A758" android:pathData="M33,56h19v19h-19z"/>
+            <path android:fillColor="#E2A336" android:pathData="M56,56h19v19h-19z"/>
+          </vector>
+          CARTWALL_EOF
+          mkdir -p "$(dirname android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml)"
+          cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'CARTWALL_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/ic_bg"/>
+            <foreground android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
+          CARTWALL_EOF
+          echo 'MIIKSAIBAzCCCfIGCSqGSIb3DQEHAaCCCeMEggnfMIIJ2zCCBbIGCSqGSIb3DQEHAaCCBaMEggWfMIIFmzCCBZcGCyqGSIb3DQEMCgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUMMCsEFBcLfYW9v3NrpuJWru/KRjcEinWLAgInEAIBIDAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQAPjbfCYB6ezUdu52MbA4IgSCBNBtvxARQD3F0CaGIIufH6REvfdUyqu24trl/mAGDWEuWddQqRF1YLQyRsgJUKHNpiXyDsISWRY0nrHcunJKX0swAlqZjOeontof0xb1p7wuIlvIlLqTltTeb1x2hR7aG3yJWND8Z2tcgzKM9zhHU01wBjE22hkxCKLo/ASTKbpuFAr+tm+2EEuL2alT9QooOBlg0f53crXiD5BbFEOiRSEzNZ9JvMgYVnpUSSBCPbMKbIcm6y8sJo/tL0UcAJHch5TrOCzp5u+zCXAu5CBBXFPOFATHh744T/N19JCCCOIHlNlv3+nTpDnNAsdBxf7+9UEDJJmKCQgOT7mUWlOqBwqMQvqm9S6EueAvEMWxDLjYtXylB0+a/bdrSTZlXvd9fJRqR/6V8Q3BDl86YnWeuquKWcrm/Lisx91Kq0/cNRrAaUvPe9hwZZwEVb0sJJ4McINmzohLi1zH6TQKEdOyeBE/GNcibE5BY/LxljwbPgvAlt8jByJqZtubgD1pbsxx1GRZe+CwrVSTPN6J1DmJmL7IDTxC/l2Ve2JSEt8t1ApDdGSvqVry+0VZp6tWbyvA1KwelWShQuf12OHx9edX8FjuoqUMPCe6AR5J8GTPKSdNhLccx74CaN3Nf6K6RpTJ1xAz03yWFwxE98H7IvsgCSpm2U7Xqm/fVfIGnG/bZkkXA3yHdU0g7WY2ow6YYDjRtq0rXGPC4zeFUgFDhEVmjXNogoSrGpPR5UoERk8bT0wgNa9JgZuJDYFiNS3AkxuodKFCrjd2MjPZzzo423rG7VhZi7cL61nOB2FtZfyHw05z3LT+fn6S/FIipkMtWmH0MrNYuQNPxadulCIFjYcvvsbz3UgnrnQALrs4dKgoqAHbTdz+542c3iLXFGu8PUjx8e9bPpXoFFAYHIfG+x6MEQXJUrXdRObhty84gGiWRCrZIn7nvYbpbMVKvX5RnyN+dhcAGthlQMt3ERweMz4GtOOB54nOpEb9GOgK/MQ0CoIgPfZLUNXycjOUBb4UiWnSBu88P4w2xYsFRgvo2cVwgcoNhVrcYBKPIE9GmPBi3wiioOlLA5VSLeTNsXClEiIBBIaQoPAd8h2Jc3qwCLTCLVHzmghEozK/6Gb4/deqA2wEe8NrsLdSlhY7Lj3GZ6beu50eOXhB0OP5OU7NkFYaG89wagJ5zIC6CSIiEZoTMizCdr9GMgogOY4NQV9WStNUw7BrEB5HhuoIVrIamQEAV62D9mw+dmqUKfXQauLQGxRXyAHmZA5oLgmOvxX/mgT1RF3iEfI9FEod9aa4oMssOz6Lf0q1rFMmKeqwxXRofyb9bB/bwTS/4C5QaidKEGKm45xnPfsv8KtrmT+qc38lxTH36Un4tHVMc9ILwx9WnnEvqF9yteGy/2ND8oD3KeCj+DjLxAba2RB3lsZxv2xrZwcqPQYWRqj1m0FgYijl0fuf9hR2nIJwOkvd9ezOuNowwVvrgrv9Hc56YZNFUbNiAUVk6yuovqszS1tf8Ph84Mb/ubi2U6EuGQfBGokRH5LJyqyLzmuMHJeizpvxYSciDlEG1iWKbS6Zvt4aSECgcKkAn7yjh8U0nCwPmLeDuFtR2sZeW+LrlfVvza9ILI0Rs3UDJaTR2/2xggc5ep2XoZLQPzFEMB8GCSqGSIb3DQEJFDESHhAAYwBhAHIAdAB3AGEAbABsMCEGCSqGSIb3DQEJFTEUBBJUaW1lIDE3OTY1NzUwMDg3MjEwggQhBgkqhkiG9w0BBwagggQSMIIEDgIBADCCBAcGCSqGSIb3DQEHATBmBgkqhkiG9w0BBQ0wWTA4BgkqhkiG9w0BBQwwKwQUFrnSzDFOON3kJOBZs1VSunI9L3MCAicQAgEgMAwGCCqGSIb3DQIJBQAwHQYJYIZIAWUDBAEqBBDvfi200ks+FhoLxhuhGdbqgIIDkBQCeJuJHswvdyndWmgb669NtcfaUNgp2t5vd5Nx07XTj1/J3Z/oRme6Vgfu8Sk8BzTOBZXKtYVxaS1ZG9X13hkxGWH1Yp7xmq704sN19GgZPZGWjQkqWXk5MQrazHjNMgJJREstopagpJasM2P6iSrAHyucU2mmpnmXdWTXDpUOo64LOrZI0T0vnBZ506OD7pN9Y4yU6JZmRBncv08ZDh90DBr09GCBhoyTh2NpSqcUz/SxLnbCHdo8CXZhcv+1tb9DEvbMsPBQp09WP8QZL85Ybo4uvCVYhD2pyWBTbS1s6L142d/1mQ+o9RLOB0xRBwZ9m0pyxT7zmYV6khNuw0d1URYss3vKjufgqZUbeJlnHpqpMbus+8NUf7WTLJx0cVHeV3ubZucKAfXKpxBM5dPqr6pRznj1iFfwiEOKFv8A9dZQYjzLHfsG8NKALMiPgdd1BC3CkjBGbFn1YWrUhPZDQ5SPuNe/0YDPu8H6xh5u5NNx5SV14zT8W3zSGvtdyFqBTtjPyTAbljBlkseY8ABB7JbCSrXtGsw9kxlGFW04cZ8syHd02THeZHrUStDjQRFK1vrNNf0CEeNKE51o3QcoosnJD59m9MfGbNgtPZGNzM/+OfhTjjcuOyKV6/7odP+YVCeUoxF8oMBLxEq0O9Hla/sx1tFk8jiIpgTkMhb4T9cbj2sH/hFsiWe33gmrDv88/uKgvQyQwdiqxhpJBwGLq4H9z5r6wtHjYVjQafTYXWDdNI58ga5L2jAjc0pY8PMitPp58kINDgzRGcwvzzTFxuyvcw2zKHJ5WDNEAtzBxl8O+3/NsEw1bm35HHhoz0m+lbzuN0L4cqJ3oBK3J3dBX8G0rlU7KWavZQ0ajIMw93pn3UT9rx284q6y5B2EuJQmFzSbiGIWqCkSf4B4FeGmF1dZdioXA0Ylrh4OiprLEXE/7Bc8BsauMYAjqIJkDag4TA8zcNuz+STeZaZyRNy8frGLynzUUni1iEiXOH9CFFNxN1mc2l08Ng2EIEBbct1ONP2NFWdXclHaI+UjLv+hi+JQoyVxUaGtPhw+3mbvn//R5C4ZrKYD74osZi92c6jqj1hrM+fgOtdpLhA61qMQZjFpL3aRfntMtpm53g1fl0i4yZYurnaSzBnKTZR5JHn0zlpg/VbzsAlQpeqZ70gPhSX0TQ5Kpedn2fN10vf1J0z3n2+un7IhGi3tXSX6qjBNMDEwDQYJYIZIAWUDBAIBBQAEIAohzGlDJaivLQ04DEVlhKRAue61kn6BImPBlgDm62LwBBSAQ080PYjhJsmnwsfu+BBENgqL0wICJxA=' | base64 -d > android/app/cartwall.keystore
+
+      - name: Build the APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Publish it as a download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk Cartwall.apk
+          gh release create "build-${{ github.run_number }}" Cartwall.apk \
+            --title "Cartwall build ${{ github.run_number }}" \
+            --notes "On the Fire tablet: tap Cartwall.apk below to download, then open it to install." \
+            --latest
