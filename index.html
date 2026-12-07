@@ -22,21 +22,25 @@ header h1{font-size:17px;margin:0}
 .btab{white-space:nowrap;border-left:4px solid var(--c)}
 .btab.act{background:#252b38;border-color:var(--c)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;padding:10px 10px 230px}
-.tile{position:relative;aspect-ratio:1;border-radius:14px;background:var(--c);opacity:.5;border:none;padding:10px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation;transition:opacity .15s}
+.tile{position:relative;aspect-ratio:1;border-radius:14px;background:var(--c);opacity:.5;border:none;padding:10px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:opacity .15s}
 .tile.play{opacity:1}
 .tile .nm{font-weight:650;font-size:14px;word-break:break-word;text-shadow:0 1px 2px #0007;color:#fff;padding-right:14px}
 .tile .meta{font-size:11px;color:#fffd;font-weight:600}
 .tile .key{position:absolute;top:7px;right:9px;font-size:11px;color:#fffa;font-weight:700}
 .tile .bar{position:absolute;left:0;bottom:0;height:4px;background:#fff;width:0}
 .tile.edit{outline:2px dashed #fff8;outline-offset:-5px}
-.tile.drag{opacity:.2}
+.tile.lift{transform:scale(1.07);opacity:1;z-index:3;box-shadow:0 10px 28px #000c!important;transition:transform .12s}
 .empty{grid-column:1/-1;color:var(--mut);text-align:center;padding:40px 10px}
 #np{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom));z-index:6}
 #npHead{display:flex;gap:6px;align-items:center}
 #npCount{font-size:13px;color:var(--mut);cursor:pointer}
 #npList{max-height:32vh;overflow:auto}
-.npr{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px;margin-top:6px}
-.npr input{grid-column:1/-1;width:100%}
+.npr{display:grid;grid-template-columns:1fr auto auto;gap:2px 10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px;margin-top:6px}
+.npr .scrub{grid-column:1/-1;width:100%}
+.npr .vrow{grid-column:1/-1;display:flex;align-items:center;gap:8px}
+.npr .vrow input{flex:1}
+.npr .x{padding:4px 10px}
+input[type=range]{accent-color:var(--acc);height:30px}
 dialog{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:16px;width:min(560px,96vw);max-height:90vh;padding:0}
 dialog::backdrop{background:#000b}
 .dlg{padding:14px;display:flex;flex-direction:column;gap:12px}
@@ -64,6 +68,7 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:4px;padding:0 
   <button id="editBtn">Edit</button>
   <button id="setBtn" aria-label="Settings">⚙</button>
   <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.aif,.aiff" multiple class="vh">
+  <input type="file" id="restoreFile" accept=".zip,application/zip" class="vh">
 </header>
 <nav id="boards"></nav>
 <main id="grid"></main>
@@ -77,6 +82,7 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:4px;padding:0 
 <dialog id="trackDlg"></dialog>
 <dialog id="boardDlg"></dialog>
 <dialog id="setDlg"></dialog>
+<div id="busy" style="display:none;position:fixed;inset:0;background:#000b;z-index:30;align-items:center;justify-content:center"><div id="busyMsg" style="background:var(--panel);border:1px solid var(--line);padding:16px 20px;border-radius:12px"></div></div>
 
 <script>
 const COLORS=['#e5484d','#f76b15','#e2a336','#46a758','#12a594','#0090ff','#6e56cf','#d6409f','#6b7280','#8a5a3c'];
@@ -112,7 +118,7 @@ let saveT; function save(){clearTimeout(saveT);saveT=setTimeout(()=>put('kv','st
 /* ---------- model ---------- */
 const newBoard=(name,color)=>({id:uid(),name,color,tracks:[]});
 function defState(){const b=newBoard('Board 1',COLORS[5]);
-  return{boards:[b],tracks:{},active:b.id,defaults:{volume:1,fadeIn:0,fadeOut:0,loop:false,solo:false,globalFade:3}}}
+  return{boards:[b],tracks:{},active:b.id,defaults:{volume:1,fadeIn:0,fadeOut:0,loop:false,solo:false,globalFade:3,tapMode:'instant'}}}
 const board=()=>state.boards.find(b=>b.id===state.active)||state.boards[0];
 const boardOf=id=>state.boards.find(b=>b.tracks.includes(id));
 
@@ -124,12 +130,13 @@ function play(id,offset=0,fresh=true){
   const t=state.tracks[id],buf=buffers[id];
   if(!t)return; if(!buf){toast('Audio missing for “'+t.name+'” — delete and re-import it');return}
   if(paused){paused=false;ctx.resume()} else unlock();
+  const keepVol=!fresh&&playing[id]?playing[id].liveVol:null;
   if(playing[id])kill(id);
   if(t.solo&&fresh)for(const k in playing)if(k!==id)stop(k,false);
   const[i,o]=seg(t,buf),len=o-i; offset=clamp(offset,0,len-0.02);
   const src=ctx.createBufferSource();src.buffer=buf;
   const env=ctx.createGain(),vol=ctx.createGain(),an=ctx.createAnalyser();an.fftSize=512;
-  vol.gain.value=t.volume;
+  vol.gain.value=keepVol??t.volume;
   src.connect(env);env.connect(vol);vol.connect(an);an.connect(master);
   const now=ctx.currentTime, rem=len-offset;
   const fadeOutAt=(!t.loop&&t.fadeOut>0)?Math.max(now,now+rem-t.fadeOut):Infinity;
@@ -138,7 +145,7 @@ function play(id,offset=0,fresh=true){
   if(fadeOutAt<Infinity){env.gain.setValueAtTime(1,fadeOutAt);env.gain.linearRampToValueAtTime(0,now+rem)}
   if(t.loop){src.loop=true;src.loopStart=i;src.loopEnd=o;src.start(now,i+offset)}
   else src.start(now,i+offset,rem);
-  const p={src,env,vol,an,t0:now,offset,len,loop:t.loop,manual:false,stopping:false,data:new Float32Array(an.fftSize)};
+  const p={src,env,vol,an,t0:now,offset,len,loop:t.loop,manual:false,stopping:false,liveVol:keepVol??t.volume,data:new Float32Array(an.fftSize)};
   playing[id]=p;
   src.onended=()=>{if(playing[id]!==p)return;delete playing[id];if(!p.manual)fire(id,'end');render()};
   if(fresh)fire(id,'start');
@@ -166,7 +173,7 @@ function fire(id,when){const t=state.tracks[id];if(!t)return;
     if(a.action==='play'){if(!tp||tp.stopping)play(a.target)}
     else if(a.action==='stop')stop(a.target);
     else if(a.action==='volume'&&tp){const v=clamp((+a.value||0)/100,0,1),g=tp.vol.gain,now=ctx.currentTime;
-      const cur=g.value;g.cancelScheduledValues(now);g.setValueAtTime(cur,now);g.linearRampToValueAtTime(v,now+0.5)}
+      tp.liveVol=v;const cur=g.value;g.cancelScheduledValues(now);g.setValueAtTime(cur,now);g.linearRampToValueAtTime(v,now+0.5)}
   }}
 
 /* ---------- import ---------- */
@@ -194,14 +201,23 @@ function renderGrid(){const b=board(),g=$('#grid');
   if(!b.tracks.length){g.innerHTML=`<div class="empty">No tracks on “${esc(b.name)}” yet.<br><br><label class="btn pri" for="file">Import audio</label><p class="small">MP3, WAV, M4A, AAC… pick several at once.</p></div>`;return}
   g.innerHTML=b.tracks.map((id,i)=>{const t=state.tracks[id];if(!t)return'';const p=playing[id];
     const tags=[t.loop?'⟲ loop':'',t.solo?'solo':'',(t.automations||[]).length?'⚡':'',buffers[id]?'':'⚠ missing'].filter(Boolean).join(' · ');
-    return`<button class="tile ${p&&!p.stopping?'play':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}" draggable="${editMode}">
+    return`<button class="tile ${p&&!p.stopping?'play':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}">
       <span class="key">${(KEYS[i]||'').toUpperCase()}</span><span class="nm">${esc(t.name)}</span><span class="meta">${tags}</span><span class="bar"></span></button>`}).join('')}
 function renderNP(){const ids=Object.keys(playing);
   $('#npCount').textContent=(ids.length?`${ids.length} playing${paused?' (paused)':''}`:'Nothing playing')+(npOpen?' ▾':' ▸');
   const b=board(),list=ids.filter(id=>b.tracks.includes(id)),el=$('#npList');
   el.style.display=npOpen?'':'none';
-  el.innerHTML=list.map(id=>`<div class="npr" data-n="${id}"><span>${esc(state.tracks[id].name)}</span><span class="tm small"></span><input type="range" min="0" max="1000" value="0" aria-label="Scrub"></div>`).join('')
-    ||(ids.length?'<div class="small" style="padding-top:6px">Playing on other boards</div>':'')}
+  el.querySelectorAll('.npr').forEach(r=>{if(!list.includes(r.dataset.n))r.remove()});
+  el.querySelectorAll('.npnote').forEach(n=>n.remove());
+  for(const id of list){let r=el.querySelector(`.npr[data-n="${id}"]`);const p=playing[id];
+    if(!r){r=document.createElement('div');r.className='npr';r.dataset.n=id;
+      r.innerHTML=`<span class="nm"></span><span class="tm small"></span><button type="button" class="x" aria-label="Stop">■</button>
+        <input class="scrub" type="range" min="0" max="1000" value="0" aria-label="Position">
+        <div class="vrow"><span class="small">Vol</span><input class="vol" type="range" min="0" max="100" aria-label="Volume"><span class="small vv"></span></div>`;
+      el.appendChild(r)}
+    r.querySelector('.nm').textContent=state.tracks[id].name+(p.stopping?' (stopping)':'');
+    if(!r._vdrag){const v=Math.round((p.liveVol??state.tracks[id].volume)*100);r.querySelector('.vol').value=v;r.querySelector('.vv').textContent=v+'%'}}
+  if(!list.length&&ids.length){const n=document.createElement('div');n.className='small npnote';n.style.paddingTop='6px';n.textContent='Playing on other boards';el.appendChild(n)}}
 
 function fmt(s,dp=0){s=Math.max(0,s||0);const m=Math.floor(s/60),r=s-m*60;return m+':'+(dp?r.toFixed(dp).padStart(3+dp,'0'):String(Math.floor(r)).padStart(2,'0'))}
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2400)}
@@ -213,7 +229,7 @@ function frame(){
     const el=document.querySelector(`.tile[data-t="${id}"]`);
     if(el){el.style.boxShadow=`0 0 ${6+lv*36}px ${lv*12}px ${t.color}`;el.style.filter=`brightness(${1+lv*.45})`;el.querySelector('.bar').style.width=(pos(p)/p.len*100)+'%'}
     const r=document.querySelector(`.npr[data-n="${id}"]`);
-    if(r&&!r._drag){r.querySelector('input').value=pos(p)/p.len*1000;r.querySelector('.tm').textContent=fmt(pos(p))+' / '+fmt(p.len)}
+    if(r&&!r._drag){r.querySelector('.scrub').value=pos(p)/p.len*1000;r.querySelector('.tm').textContent=fmt(pos(p))+' / '+fmt(p.len)}
   }
   if(edId&&playing[edId]&&$('#trackDlg').open)drawWave();
   requestAnimationFrame(frame)}
@@ -238,7 +254,7 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
   const T=()=>state.tracks[edId];
   $('#tName').oninput=e=>{T().name=e.target.value||'Untitled';save();renderGrid()};
   $('#tCol').onclick=e=>{const c=e.target.dataset.c;if(!c)return;T().color=c;d.querySelectorAll('#tCol b').forEach(b=>b.classList.toggle('sel',b.dataset.c===c));save();renderGrid();drawWave()};
-  $('#tVol').oninput=e=>{const v=e.target.value/100;T().volume=v;$('#tVolV').textContent=e.target.value+'%';const p=playing[edId];if(p)p.vol.gain.setTargetAtTime(v,ctx.currentTime,.02);save()};
+  $('#tVol').oninput=e=>{const v=e.target.value/100;T().volume=v;$('#tVolV').textContent=e.target.value+'%';const p=playing[edId];if(p){p.liveVol=v;p.vol.gain.setTargetAtTime(v,ctx.currentTime,.02)}save()};
   $('#tFi').onchange=e=>{T().fadeIn=Math.max(0,+e.target.value||0);save()};
   $('#tFo').onchange=e=>{T().fadeOut=Math.max(0,+e.target.value||0);save()};
   $('#tLoop').onchange=e=>{T().loop=e.target.checked;save();renderGrid()};
@@ -316,12 +332,17 @@ function openSettings(){const s=state.defaults,d=$('#setDlg');
   <div class="row"><label class="l">Volume</label><input type="range" id="dVol" min="0" max="100" value="${Math.round(s.volume*100)}"></div>
   <div class="row"><label class="l">Fade in (s)</label><input type="number" id="dFi" min="0" step="0.1" value="${s.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="dFo" min="0" step="0.1" value="${s.fadeOut}"></div>
   <div class="row"><label><input type="checkbox" id="dLoop" ${s.loop?'checked':''}> Loop</label><label><input type="checkbox" id="dSolo" ${s.solo?'checked':''}> Solo</label></div>
+  <h3>Playing</h3>
+  <div class="row"><label class="l">Tiles fire</label><select id="dTap"><option value="instant" ${s.tapMode==='instant'?'selected':''}>Instantly on touch</option><option value="release" ${s.tapMode!=='instant'?'selected':''}>When you lift your finger</option></select></div>
+  <p class="small">Instant is best for tight cues. If you scroll the board and a tile fires by mistake, it is cancelled straight away.</p>
   <h3>Global</h3>
   <div class="row"><label class="l">“Fade” button length (s)</label><input type="number" id="dGf" min="0.1" step="0.5" value="${s.globalFade}"></div>
   <h3>Keyboard</h3>
   <p class="small">Tiles map to <kbd>1</kbd>–<kbd>0</kbd>, then <kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> in board order. <kbd>Space</kbd> stops everything, <kbd>Esc</kbd> fades everything, <kbd>[</kbd> <kbd>]</kbd> switch boards.</p>
-  <h3>Storage</h3>
-  <p class="small">${db?'Boards and audio are saved in this browser on this device only.':'Storage is unavailable here, so boards will be lost when you close the page.'}</p>
+  <h3>Backup</h3>
+  <p class="small">Saves every board, sound, setting and automation into one .zip file. Keep a copy somewhere other than this tablet.${state.lastBackup?' Last backup: '+esc(new Date(state.lastBackup).toLocaleString())+'.':' No backup yet.'}</p>
+  <div class="row"><button type="button" id="bkBtn" class="pri">Back up now</button><span id="rsWrap"><button type="button" id="rsBtn">Restore from backup…</button></span></div>
+  <p class="small">${db?'Without a backup, everything lives only on this device.':'Storage is unavailable here, so boards will be lost when you close the page.'}</p>
   </form>`;
   const S=(k,v)=>{s[k]=v;save()};
   $('#dVol').oninput=e=>S('volume',e.target.value/100);
@@ -329,27 +350,130 @@ function openSettings(){const s=state.defaults,d=$('#setDlg');
   $('#dFo').onchange=e=>S('fadeOut',Math.max(0,+e.target.value||0));
   $('#dLoop').onchange=e=>S('loop',e.target.checked);
   $('#dSolo').onchange=e=>S('solo',e.target.checked);
+  $('#bkBtn').onclick=()=>{d.close();backup()};
+  $('#rsBtn').onclick=()=>{$('#rsWrap').innerHTML='<label class="btn danger" for="restoreFile">Tap again: choose file (replaces everything here)</label>'};
+  $('#dTap').onchange=e=>S('tapMode',e.target.value);
   $('#dGf').onchange=e=>S('globalFade',Math.max(0.1,+e.target.value||3));
   d.showModal()}
 
+/* ---------- backup / restore (plain .zip: cartwall.json + audio/) ---------- */
+let backupBusy=false;
+function showBusy(m){$('#busyMsg').textContent=m;$('#busy').style.display='flex'}
+const setBusy=m=>{$('#busyMsg').textContent=m};
+function hideBusy(){$('#busy').style.display='none'}
+const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC_T[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function audioExt(u){const s=String.fromCharCode(...u.slice(0,12));if(s.startsWith('RIFF'))return'wav';if(s.startsWith('ID3')||(u[0]===0xFF&&(u[1]&0xE0)===0xE0))return'mp3';
+  if(s.slice(4,8)==='ftyp')return'm4a';if(s.startsWith('OggS'))return'ogg';if(s.startsWith('fLaC'))return'flac';if(s.startsWith('FORM'))return'aiff';return'bin'}
+function makeZip(files){const enc=new TextEncoder(),parts=[],central=[];let off=0;
+  for(const f of files){const nm=enc.encode(f.name),crc=crc32(f.data),sz=f.data.length;
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);
+    h.setUint32(14,crc,true);h.setUint32(18,sz,true);h.setUint32(22,sz,true);h.setUint16(26,nm.length,true);parts.push(h.buffer,nm,f.data);
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,0x21,true);
+    c.setUint32(16,crc,true);c.setUint32(20,sz,true);c.setUint32(24,sz,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);central.push(c.buffer,nm);
+    off+=30+nm.length+sz}
+  const cd=central.reduce((a,b)=>a+b.byteLength,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cd,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...central,e.buffer],{type:'application/zip'})}
+async function readZip(file){
+  const tail=new DataView(await file.slice(Math.max(0,file.size-65557)).arrayBuffer());let p=-1;
+  for(let i=tail.byteLength-22;i>=0;i--)if(tail.getUint32(i,true)===0x06054b50){p=i;break}
+  if(p<0)throw Error('that file isn’t a Cartwall backup');
+  const n=tail.getUint16(p+10,true),cdSize=tail.getUint32(p+12,true),cdOff=tail.getUint32(p+16,true);
+  const cd=new DataView(await file.slice(cdOff,cdOff+cdSize).arrayBuffer()),dec=new TextDecoder(),ents={};let q=0;
+  for(let k=0;k<n;k++){const nl=cd.getUint16(q+28,true),xl=cd.getUint16(q+30,true),cl=cd.getUint16(q+32,true);
+    ents[dec.decode(new Uint8Array(cd.buffer,q+46,nl))]={method:cd.getUint16(q+10,true),size:cd.getUint32(q+20,true),lo:cd.getUint32(q+42,true)};q+=46+nl+xl+cl}
+  return{async get(name){const e=ents[name];if(!e)return null;if(e.method!==0)throw Error('the backup was re-zipped on another device; use the original file');
+    const lh=new DataView(await file.slice(e.lo,e.lo+30).arrayBuffer()),st=e.lo+30+lh.getUint16(26,true)+lh.getUint16(28,true);
+    return file.slice(st,st+e.size).arrayBuffer()}}}
+function b64of(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(blob)})}
+async function deliver(blob,fname){
+  if(window.CartwallNative){ // installed Android app
+    if(!CartwallNative.begin())throw Error('couldn’t start writing');
+    const CH=786432;
+    for(let o=0;o<blob.size;o+=CH){if(!CartwallNative.append(await b64of(blob.slice(o,o+CH))))throw Error('couldn’t write the file');setBusy(`Preparing backup… ${Math.round(o/blob.size*100)}%`)}
+    hideBusy();return await new Promise(res=>{window.__cwSaved=res;CartwallNative.finish(fname)})}
+  let api=null;try{api=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){}
+  if(api){hideBusy();try{await api.save({filename:fname,data:blob});return true}catch(e){if(e&&e.code==='declined')return false;throw Error(e&&e.code==='host_unavailable'?'this view can’t save files — open it in a browser or use the installed app':'saving isn’t available here ('+((e&&e.code)||'error')+')')}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return true}
+async function backup(){
+  if(backupBusy)return;backupBusy=true;showBusy('Preparing backup…');
+  try{const files=[],map={},used=new Set();let i=0;const ids=Object.keys(state.tracks);
+    for(const id of ids){setBusy(`Collecting sounds… ${++i}/${ids.length}`);const ab=await get('audio',id);if(!ab)continue;const u=new Uint8Array(ab),ext=audioExt(u);
+      const base=(state.tracks[id].name||'track').replace(/[^\w\- ]+/g,'').trim().slice(0,40)||'track';let fn=`audio/${base}.${ext}`,k=2;
+      while(used.has(fn))fn=`audio/${base} (${k++}).${ext}`;used.add(fn);map[id]=fn;files.push({name:fn,data:u})}
+    files.unshift({name:'cartwall.json',data:new TextEncoder().encode(JSON.stringify({app:'Cartwall',format:1,created:new Date().toISOString(),state,audio:map},null,1))});
+    setBusy('Packing backup…');await new Promise(r=>setTimeout(r,30));
+    const ok=await deliver(makeZip(files),`Cartwall backup ${new Date().toISOString().slice(0,10)}.zip`);
+    if(ok){state.lastBackup=Date.now();save();toast('Backup saved')}else toast('Backup cancelled');
+  }catch(e){toast('Backup failed: '+(e.message||e))}finally{backupBusy=false;hideBusy()}}
+async function restore(file){
+  showBusy('Reading backup…');
+  try{const z=await readZip(file),js=await z.get('cartwall.json');if(!js)throw Error('that file isn’t a Cartwall backup');
+    const meta=JSON.parse(new TextDecoder().decode(js));if(!meta.state||!Array.isArray(meta.state.boards)||!meta.state.boards.length)throw Error('the backup is damaged');
+    for(const k in playing)kill(k);paused=false;ctx.resume().catch(()=>{});
+    const nb={},list=Object.entries(meta.audio||{});let i=0;
+    for(const[id,fn]of list){setBusy(`Restoring sounds… ${++i}/${list.length}`);const ab=await z.get(fn);if(!ab)continue;
+      try{nb[id]=await decode(ab.slice(0));await put('audio',id,ab)}catch(e){}}
+    for(const id in state.tracks)if(!meta.state.tracks[id])await del('audio',id);
+    for(const k in buffers)delete buffers[k];Object.assign(buffers,nb);for(const k in peaksCache)delete peaksCache[k];
+    state=meta.state;state.defaults=Object.assign(defState().defaults,state.defaults||{});
+    if(!state.boards.find(b=>b.id===state.active))state.active=state.boards[0].id;
+    save();render();toast(`Restored ${state.boards.length} board(s) and ${Object.keys(state.tracks).length} sound(s)`);
+  }catch(e){toast('Restore failed: '+(e.message||e))}finally{hideBusy()}}
+
 /* ---------- wiring ---------- */
 $('#file').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
-$('#editBtn').onclick=()=>{editMode=!editMode;render();if(editMode)toast('Tap a tile to edit it · drag tiles to reorder')};
+$('#restoreFile').onchange=e=>{const f=e.target.files[0];e.target.value='';const d=$('#setDlg');if(d.open)d.close();if(f)restore(f)};
+$('#editBtn').onclick=()=>{editMode=!editMode;render();if(editMode)toast('Tap a tile to edit it · press and hold, then drag, to move it')};
 $('#setBtn').onclick=openSettings;
 $('#stopBtn').onclick=stopAll;$('#fadeBtn').onclick=fadeAll;$('#pauseBtn').onclick=togglePause;
 $('#npCount').onclick=()=>{npOpen=!npOpen;renderNP()};
 $('#boards').onclick=e=>{const t=e.target.closest('button');if(!t)return;
   if(t.hasAttribute('data-addb')){const b=newBoard('Board '+(state.boards.length+1),COLORS[(state.boards.length*3+5)%COLORS.length]);state.boards.push(b);state.active=b.id;save();render();openBoard(b.id);return}
   const id=t.dataset.b;if(id===state.active)openBoard(id);else{state.active=id;save();render()}};
-$('#grid').onclick=e=>{const el=e.target.closest('.tile');if(!el)return;const id=el.dataset.t;if(editMode)openTrack(id);else tap(id)};
-let dragId=null;
-$('#grid').addEventListener('dragstart',e=>{const el=e.target.closest('.tile');if(!el||!editMode)return;dragId=el.dataset.t;el.classList.add('drag');try{e.dataTransfer.setData('text/plain',dragId)}catch(_){}});
-$('#grid').addEventListener('dragover',e=>{if(dragId)e.preventDefault()});
-$('#grid').addEventListener('drop',e=>{e.preventDefault();const el=e.target.closest('.tile');if(!dragId||!el)return;const b=board(),to=b.tracks.indexOf(el.dataset.t),from=b.tracks.indexOf(dragId);
-  if(from<0||to<0)return;b.tracks.splice(from,1);b.tracks.splice(to,0,dragId);save()});
-$('#grid').addEventListener('dragend',()=>{dragId=null;renderGrid()});
-$('#npList').addEventListener('input',e=>{const r=e.target.closest('.npr');if(r){r._drag=true;const p=playing[r.dataset.n];if(p)r.querySelector('.tm').textContent=fmt(e.target.value/1000*p.len)+' / '+fmt(p.len)}});
-$('#npList').addEventListener('change',e=>{const r=e.target.closest('.npr');if(!r)return;r._drag=false;const id=r.dataset.n,p=playing[id];if(p)play(id,e.target.value/1000*p.len,false)});
+/* tiles: instant trigger on touch-down; press-and-hold to drag in Edit mode */
+const grid=$('#grid');let recent=null,hold=null,suppressClick=false;
+grid.addEventListener('contextmenu',e=>{if(e.target.closest('.tile'))e.preventDefault()});
+grid.addEventListener('pointerdown',e=>{
+  const el=e.target.closest('.tile');if(!el||(e.pointerType==='mouse'&&e.button!==0))return;const id=el.dataset.t;
+  if(editMode){
+    hold={id,el,x:e.clientX,y:e.clientY,pid:e.pointerId,active:false,timer:setTimeout(()=>{if(!hold)return;hold.active=true;el.classList.add('lift');
+      try{el.setPointerCapture(hold.pid)}catch(_){}try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}},350)};
+    return}
+  if(state.defaults.tapMode!=='instant')return;
+  const p=playing[id],was=p&&!p.stopping?pos(p):null;
+  recent={id,pid:e.pointerId,t:performance.now(),stopped:was};
+  tap(id)});
+grid.addEventListener('pointermove',e=>{
+  if(!hold||e.pointerId!==hold.pid)return;
+  if(!hold.active){if(Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>10){clearTimeout(hold.timer);hold=null}return}
+  const over=document.elementFromPoint(e.clientX,e.clientY),t=over&&over.closest('.tile');
+  if(t&&t!==hold.el){const tiles=[...grid.querySelectorAll('.tile')],a=tiles.indexOf(hold.el),b=tiles.indexOf(t);grid.insertBefore(hold.el,a<b?t.nextSibling:t)}});
+function endHold(){if(!hold)return;clearTimeout(hold.timer);
+  if(hold.active){board().tracks=[...grid.querySelectorAll('.tile')].map(x=>x.dataset.t);save();suppressClick=true;setTimeout(()=>suppressClick=false,80);renderGrid()}
+  hold=null}
+grid.addEventListener('pointerup',endHold);
+grid.addEventListener('pointercancel',e=>{
+  if(hold){endHold();return}
+  // the browser took this touch over for scrolling: undo the accidental trigger
+  if(recent&&recent.pid===e.pointerId&&performance.now()-recent.t<350){const{id,stopped}=recent;recent=null;
+    if(stopped==null){kill(id);render()}else play(id,stopped,false)}});
+document.addEventListener('touchmove',e=>{if(hold&&hold.active)e.preventDefault()},{passive:false});
+grid.addEventListener('click',e=>{
+  if(e.target.closest('[data-imp]'))return;
+  const el=e.target.closest('.tile');if(!el||suppressClick)return;const id=el.dataset.t;
+  if(editMode){openTrack(id);return}
+  // release-mode taps, and keyboard/switch activation (no pointer)
+  if(state.defaults.tapMode!=='instant'||e.detail===0)tap(id)});
+$('#npList').addEventListener('input',e=>{const r=e.target.closest('.npr');if(!r)return;const id=r.dataset.n,p=playing[id];
+  if(e.target.classList.contains('vol')){r._vdrag=true;const v=e.target.value/100;r.querySelector('.vv').textContent=e.target.value+'%';
+    if(p){p.liveVol=v;const g=p.vol.gain;g.cancelScheduledValues(ctx.currentTime);g.setTargetAtTime(v,ctx.currentTime,.02)}return}
+  r._drag=true;if(p)r.querySelector('.tm').textContent=fmt(e.target.value/1000*p.len)+' / '+fmt(p.len)});
+$('#npList').addEventListener('change',e=>{const r=e.target.closest('.npr');if(!r)return;
+  if(e.target.classList.contains('vol')){r._vdrag=false;return}
+  r._drag=false;const id=r.dataset.n,p=playing[id];if(p)play(id,e.target.value/1000*p.len,false)});
+$('#npList').addEventListener('click',e=>{if(!e.target.matches('.x'))return;stop(e.target.closest('.npr').dataset.n)});
 document.addEventListener('keydown',e=>{
   if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;
   if(e.code==='Space'){e.preventDefault();stopAll();return}
