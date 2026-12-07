@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cartwall Soundboard</title>
+<style>
+:root{--bg:#0f1115;--panel:#181b22;--line:#2a2f3a;--txt:#e8eaf0;--mut:#8b93a5;--acc:#4f8cff;--red:#ff5a5f}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.35 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+.btn{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;user-select:none;-webkit-user-select:none}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.on{background:#2b3550;border-color:var(--acc)}
+button.danger{color:var(--red)}
+header{display:flex;gap:6px;align-items:center;padding:10px;position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0}
+.sp{flex:1}
+#boards{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;scrollbar-width:none}
+#boards::-webkit-scrollbar{display:none}
+.btab{white-space:nowrap;border-left:4px solid var(--c)}
+.btab.act{background:#252b38;border-color:var(--c)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;padding:10px 10px 230px}
+.tile{position:relative;aspect-ratio:1;border-radius:14px;background:var(--c);opacity:.5;border:none;padding:10px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation;transition:opacity .15s}
+.tile.play{opacity:1}
+.tile .nm{font-weight:650;font-size:14px;word-break:break-word;text-shadow:0 1px 2px #0007;color:#fff;padding-right:14px}
+.tile .meta{font-size:11px;color:#fffd;font-weight:600}
+.tile .key{position:absolute;top:7px;right:9px;font-size:11px;color:#fffa;font-weight:700}
+.tile .bar{position:absolute;left:0;bottom:0;height:4px;background:#fff;width:0}
+.tile.edit{outline:2px dashed #fff8;outline-offset:-5px}
+.tile.drag{opacity:.2}
+.empty{grid-column:1/-1;color:var(--mut);text-align:center;padding:40px 10px}
+#np{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom));z-index:6}
+#npHead{display:flex;gap:6px;align-items:center}
+#npCount{font-size:13px;color:var(--mut);cursor:pointer}
+#npList{max-height:32vh;overflow:auto}
+.npr{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px;margin-top:6px}
+.npr input{grid-column:1/-1;width:100%}
+dialog{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:16px;width:min(560px,96vw);max-height:90vh;padding:0}
+dialog::backdrop{background:#000b}
+.dlg{padding:14px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>label.l{min-width:84px;color:var(--mut);font-size:13px}
+.row input[type=range]{flex:1}
+input[type=text],input[type=number],select{background:#0f1115;border:1px solid var(--line);border-radius:8px;padding:7px}
+input[type=text]{flex:1;min-width:0}
+input[type=number]{width:76px}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw b{width:30px;height:30px;border-radius:50%;background:var(--c);cursor:pointer;border:3px solid transparent}
+.sw b.sel{border-color:#fff}
+canvas{width:100%;height:110px;background:#0f1115;border-radius:10px;touch-action:none;display:block;cursor:ew-resize}
+.auto{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:13px;background:#0f1115;padding:8px;border-radius:8px;margin-bottom:6px}
+.auto select,.auto input{padding:4px;font-size:13px}
+h3{margin:4px 0 0;font-size:13px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.toast{position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#333;padding:8px 14px;border-radius:10px;z-index:20;font-size:13px;max-width:90vw}
+.small{font-size:12px;color:var(--mut)}
+kbd{background:#0f1115;border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
+</style></head>
+<body>
+<header>
+  <h1>Cartwall</h1><span class="sp"></span>
+  <label class="btn pri" for="file" id="impBtn">＋ Import</label>
+  <button id="editBtn">Edit</button>
+  <button id="setBtn" aria-label="Settings">⚙</button>
+  <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.aif,.aiff" multiple class="vh">
+</header>
+<nav id="boards"></nav>
+<main id="grid"></main>
+<section id="np">
+  <div id="npHead">
+    <span id="npCount">Nothing playing</span><span class="sp"></span>
+    <button id="pauseBtn">⏸</button><button id="fadeBtn">Fade</button><button id="stopBtn" class="danger">■ Stop</button>
+  </div>
+  <div id="npList"></div>
+</section>
+<dialog id="trackDlg"></dialog>
+<dialog id="boardDlg"></dialog>
+<dialog id="setDlg"></dialog>
+
+<script>
+const COLORS=['#e5484d','#f76b15','#e2a336','#46a758','#12a594','#0090ff','#6e56cf','#d6409f','#6b7280','#8a5a3c'];
+const KEYS='1234567890qwertyuiopasdfghjklzxcvbnm';
+const uid=()=>Math.random().toString(36).slice(2,10);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- audio ---------- */
+const ctx=new (window.AudioContext||window.webkitAudioContext)();
+try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+const master=ctx.createGain(); master.connect(ctx.destination);
+const buffers={}, peaksCache={}, playing={};
+let state, editMode=false, paused=false, npOpen=true, edId=null;
+
+function unlock(){ if(ctx.state!=='running' && !paused) ctx.resume().catch(()=>{}); }
+document.addEventListener('pointerdown',unlock);
+function decode(ab){ return new Promise((res,rej)=>ctx.decodeAudioData(ab,res,rej)); }
+
+/* ---------- storage (IndexedDB, best-effort) ---------- */
+let db=null;
+function openDB(){return new Promise(res=>{try{const r=indexedDB.open('cartwall',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('kv');r.result.createObjectStore('audio')};
+  r.onsuccess=()=>res(r.result); r.onerror=()=>res(null); r.onblocked=()=>res(null);}catch(e){res(null)}})}
+function idb(store,mode,fn){return new Promise(res=>{if(!db)return res(undefined);try{const tx=db.transaction(store,mode);const r=fn(tx.objectStore(store));
+  tx.oncomplete=()=>res(r&&r.result);tx.onerror=()=>res(undefined);tx.onabort=()=>res(undefined)}catch(e){res(undefined)}})}
+const put=(s,k,v)=>idb(s,'readwrite',o=>o.put(v,k));
+const get=(s,k)=>idb(s,'readonly',o=>o.get(k));
+const del=(s,k)=>idb(s,'readwrite',o=>o.delete(k));
+let saveT; function save(){clearTimeout(saveT);saveT=setTimeout(()=>put('kv','state',state),250)}
+
+/* ---------- model ---------- */
+const newBoard=(name,color)=>({id:uid(),name,color,tracks:[]});
+function defState(){const b=newBoard('Board 1',COLORS[5]);
+  return{boards:[b],tracks:{},active:b.id,defaults:{volume:1,fadeIn:0,fadeOut:0,loop:false,solo:false,globalFade:3}}}
+const board=()=>state.boards.find(b=>b.id===state.active)||state.boards[0];
+const boardOf=id=>state.boards.find(b=>b.tracks.includes(id));
+
+function seg(t,buf){const D=buf.duration;const i=clamp(t.inPt||0,0,D);let o=t.outPt>0?Math.min(t.outPt,D):D;if(o<=i+0.01)o=D;return[i,o]}
+function pos(p){let e=ctx.currentTime-p.t0+p.offset;if(p.loop)e=e%p.len;return clamp(e,0,p.len)}
+
+/* ---------- engine ---------- */
+function play(id,offset=0,fresh=true){
+  const t=state.tracks[id],buf=buffers[id];
+  if(!t)return; if(!buf){toast('Audio missing for “'+t.name+'” — delete and re-import it');return}
+  if(paused){paused=false;ctx.resume()} else unlock();
+  if(playing[id])kill(id);
+  if(t.solo&&fresh)for(const k in playing)if(k!==id)stop(k,false);
+  const[i,o]=seg(t,buf),len=o-i; offset=clamp(offset,0,len-0.02);
+  const src=ctx.createBufferSource();src.buffer=buf;
+  const env=ctx.createGain(),vol=ctx.createGain(),an=ctx.createAnalyser();an.fftSize=512;
+  vol.gain.value=t.volume;
+  src.connect(env);env.connect(vol);vol.connect(an);an.connect(master);
+  const now=ctx.currentTime, rem=len-offset;
+  const fadeOutAt=(!t.loop&&t.fadeOut>0)?Math.max(now,now+rem-t.fadeOut):Infinity;
+  if(t.fadeIn>0&&offset===0){env.gain.setValueAtTime(0,now);env.gain.linearRampToValueAtTime(1,Math.min(now+t.fadeIn,fadeOutAt))}
+  else env.gain.setValueAtTime(1,now);
+  if(fadeOutAt<Infinity){env.gain.setValueAtTime(1,fadeOutAt);env.gain.linearRampToValueAtTime(0,now+rem)}
+  if(t.loop){src.loop=true;src.loopStart=i;src.loopEnd=o;src.start(now,i+offset)}
+  else src.start(now,i+offset,rem);
+  const p={src,env,vol,an,t0:now,offset,len,loop:t.loop,manual:false,stopping:false,data:new Float32Array(an.fftSize)};
+  playing[id]=p;
+  src.onended=()=>{if(playing[id]!==p)return;delete playing[id];if(!p.manual)fire(id,'end');render()};
+  if(fresh)fire(id,'start');
+  render();
+}
+function kill(id){const p=playing[id];if(!p)return;delete playing[id];p.manual=true;try{p.src.onended=null;p.src.stop()}catch(e){}}
+function stop(id,useFade=true,fadeLen){
+  const p=playing[id];if(!p||p.stopping)return;
+  const t=state.tracks[id];const f=fadeLen!=null?fadeLen:(useFade?t.fadeOut:0);
+  p.manual=true;p.stopping=true;const now=ctx.currentTime;
+  if(f>0){const g=p.env.gain;const v=g.value;g.cancelScheduledValues(now);g.setValueAtTime(v,now);g.linearRampToValueAtTime(0,now+f);try{p.src.stop(now+f)}catch(e){}}
+  else{try{p.src.stop()}catch(e){}}
+  fire(id,'stop');render();
+}
+function tap(id){const p=playing[id];if(p&&!p.stopping)stop(id);else play(id)}
+function stopAll(){for(const k in playing)stop(k,false);if(paused){paused=false;ctx.resume()}render()}
+function fadeAll(){if(paused){paused=false;ctx.resume()}for(const k in playing)stop(k,true,state.defaults.globalFade||3)}
+async function togglePause(){if(!Object.keys(playing).length&&!paused)return;
+  if(paused){paused=false;await ctx.resume()}else{paused=true;await ctx.suspend()}render()}
+
+function fire(id,when){const t=state.tracks[id];if(!t)return;
+  for(const a of t.automations||[]){
+    if(a.when!==when||a.target===id||!state.tracks[a.target])continue;
+    const tp=playing[a.target];
+    if(a.action==='play'){if(!tp||tp.stopping)play(a.target)}
+    else if(a.action==='stop')stop(a.target);
+    else if(a.action==='volume'&&tp){const v=clamp((+a.value||0)/100,0,1),g=tp.vol.gain,now=ctx.currentTime;
+      const cur=g.value;g.cancelScheduledValues(now);g.setValueAtTime(cur,now);g.linearRampToValueAtTime(v,now+0.5)}
+  }}
+
+/* ---------- import ---------- */
+async function importFiles(files){
+  unlock();let n=0;const b=board(),d=state.defaults;
+  for(const f of files){try{
+    const ab=await f.arrayBuffer();const buf=await decode(ab.slice(0));const id=uid();
+    buffers[id]=buf;await put('audio',id,ab);
+    state.tracks[id]={id,name:f.name.replace(/\.[^.]+$/,''),color:COLORS[b.tracks.length%COLORS.length],
+      volume:d.volume,fadeIn:d.fadeIn,fadeOut:d.fadeOut,loop:d.loop,solo:d.solo,inPt:0,outPt:0,automations:[]};
+    b.tracks.push(id);n++;
+  }catch(e){toast('Couldn’t read '+f.name)}}
+  save();render();if(n)toast(`Added ${n} track${n>1?'s':''} to ${b.name}`);
+}
+
+/* ---------- render ---------- */
+function render(){renderBoards();renderGrid();renderNP();
+  $('#pauseBtn').textContent=paused?'▶':'⏸';$('#pauseBtn').classList.toggle('on',paused);
+  $('#editBtn').classList.toggle('on',editMode);$('#editBtn').textContent=editMode?'Done':'Edit'}
+function renderBoards(){
+  $('#boards').innerHTML=state.boards.map(b=>{const live=b.tracks.some(id=>playing[id]);
+    return`<button class="btab ${b.id===state.active?'act':''}" style="--c:${b.color}" data-b="${b.id}">${esc(b.name)}${live?' ●':''}</button>`}).join('')
+    +`<button data-addb aria-label="New board">＋</button>`}
+function renderGrid(){const b=board(),g=$('#grid');
+  if(!b.tracks.length){g.innerHTML=`<div class="empty">No tracks on “${esc(b.name)}” yet.<br><br><label class="btn pri" for="file">Import audio</label><p class="small">MP3, WAV, M4A, AAC… pick several at once.</p></div>`;return}
+  g.innerHTML=b.tracks.map((id,i)=>{const t=state.tracks[id];if(!t)return'';const p=playing[id];
+    const tags=[t.loop?'⟲ loop':'',t.solo?'solo':'',(t.automations||[]).length?'⚡':'',buffers[id]?'':'⚠ missing'].filter(Boolean).join(' · ');
+    return`<button class="tile ${p&&!p.stopping?'play':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}" draggable="${editMode}">
+      <span class="key">${(KEYS[i]||'').toUpperCase()}</span><span class="nm">${esc(t.name)}</span><span class="meta">${tags}</span><span class="bar"></span></button>`}).join('')}
+function renderNP(){const ids=Object.keys(playing);
+  $('#npCount').textContent=(ids.length?`${ids.length} playing${paused?' (paused)':''}`:'Nothing playing')+(npOpen?' ▾':' ▸');
+  const b=board(),list=ids.filter(id=>b.tracks.includes(id)),el=$('#npList');
+  el.style.display=npOpen?'':'none';
+  el.innerHTML=list.map(id=>`<div class="npr" data-n="${id}"><span>${esc(state.tracks[id].name)}</span><span class="tm small"></span><input type="range" min="0" max="1000" value="0" aria-label="Scrub"></div>`).join('')
+    ||(ids.length?'<div class="small" style="padding-top:6px">Playing on other boards</div>':'')}
+
+function fmt(s,dp=0){s=Math.max(0,s||0);const m=Math.floor(s/60),r=s-m*60;return m+':'+(dp?r.toFixed(dp).padStart(3+dp,'0'):String(Math.floor(r)).padStart(2,'0'))}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2400)}
+
+/* level meters, progress, scrubbers */
+function frame(){
+  for(const id in playing){const p=playing[id],t=state.tracks[id];if(!t)continue;
+    let lv=0;try{p.an.getFloatTimeDomainData(p.data);let s=0;for(let k=0;k<p.data.length;k++)s+=p.data[k]*p.data[k];lv=Math.min(1,Math.sqrt(s/p.data.length)*4)}catch(e){}
+    const el=document.querySelector(`.tile[data-t="${id}"]`);
+    if(el){el.style.boxShadow=`0 0 ${6+lv*36}px ${lv*12}px ${t.color}`;el.style.filter=`brightness(${1+lv*.45})`;el.querySelector('.bar').style.width=(pos(p)/p.len*100)+'%'}
+    const r=document.querySelector(`.npr[data-n="${id}"]`);
+    if(r&&!r._drag){r.querySelector('input').value=pos(p)/p.len*1000;r.querySelector('.tm').textContent=fmt(pos(p))+' / '+fmt(p.len)}
+  }
+  if(edId&&playing[edId]&&$('#trackDlg').open)drawWave();
+  requestAnimationFrame(frame)}
+
+/* ---------- track editor ---------- */
+let handle=null;
+function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boardOf(id);
+  d.innerHTML=`<form method="dialog" class="dlg">
+  <div class="row"><input type="text" id="tName" value="${esc(t.name)}" aria-label="Track name"><button value="x" class="pri">Done</button></div>
+  <div class="sw" id="tCol">${COLORS.map(c=>`<b style="--c:${c}" data-c="${c}" class="${c===t.color?'sel':''}"></b>`).join('')}</div>
+  <div class="row"><label class="l">Volume</label><input type="range" id="tVol" min="0" max="100" value="${Math.round(t.volume*100)}"><span id="tVolV" class="small">${Math.round(t.volume*100)}%</span></div>
+  <div class="row"><label class="l">Fade in (s)</label><input type="number" id="tFi" min="0" step="0.1" value="${t.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="tFo" min="0" step="0.1" value="${t.fadeOut}"></div>
+  <div class="row"><label><input type="checkbox" id="tLoop" ${t.loop?'checked':''}> Loop until stopped</label><label><input type="checkbox" id="tSolo" ${t.solo?'checked':''}> Solo (stops other tracks)</label></div>
+  <h3>Trim — drag the in / out points</h3><canvas id="wave"></canvas>
+  <div class="row small"><span id="trimV"></span><span class="sp"></span><button type="button" id="prev">▶ / ■</button><button type="button" id="trimReset">Reset</button></div>
+  <h3>Automations</h3><div id="autos"></div><div><button type="button" id="addAuto">＋ Add automation</button></div>
+  <h3>Arrange</h3>
+  <div class="row"><button type="button" id="mvL">← Earlier</button><button type="button" id="mvR">Later →</button>
+    <label class="small">Board <select id="mvB">${state.boards.map(b=>`<option value="${b.id}" ${b===cur?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label></div>
+  <div class="row"><button type="button" id="dup">Duplicate</button><span class="sp"></span><button type="button" id="delT" class="danger">Delete track</button></div>
+  </form>`;
+  const T=()=>state.tracks[edId];
+  $('#tName').oninput=e=>{T().name=e.target.value||'Untitled';save();renderGrid()};
+  $('#tCol').onclick=e=>{const c=e.target.dataset.c;if(!c)return;T().color=c;d.querySelectorAll('#tCol b').forEach(b=>b.classList.toggle('sel',b.dataset.c===c));save();renderGrid();drawWave()};
+  $('#tVol').oninput=e=>{const v=e.target.value/100;T().volume=v;$('#tVolV').textContent=e.target.value+'%';const p=playing[edId];if(p)p.vol.gain.setTargetAtTime(v,ctx.currentTime,.02);save()};
+  $('#tFi').onchange=e=>{T().fadeIn=Math.max(0,+e.target.value||0);save()};
+  $('#tFo').onchange=e=>{T().fadeOut=Math.max(0,+e.target.value||0);save()};
+  $('#tLoop').onchange=e=>{T().loop=e.target.checked;save();renderGrid()};
+  $('#tSolo').onchange=e=>{T().solo=e.target.checked;save();renderGrid()};
+  $('#prev').onclick=()=>tap(edId);
+  $('#trimReset').onclick=()=>{T().inPt=0;T().outPt=0;save();drawWave()};
+  const c=$('#wave');
+  const xToT=e=>{const r=c.getBoundingClientRect();return clamp((e.clientX-r.left)/r.width,0,1)*buffers[edId].duration};
+  const setH=v=>{const t=T(),b=buffers[edId],[i,o]=seg(t,b);if(handle==='in')t.inPt=Math.min(v,o-0.05);else{t.outPt=Math.max(v,i+0.05);if(t.outPt>=b.duration-0.001)t.outPt=0}drawWave()};
+  c.onpointerdown=e=>{if(!buffers[edId])return;c.setPointerCapture(e.pointerId);const[i,o]=seg(T(),buffers[edId]),v=xToT(e);handle=Math.abs(v-i)<=Math.abs(v-o)?'in':'out';setH(v)};
+  c.onpointermove=e=>{if(handle)setH(xToT(e))};
+  c.onpointerup=c.onpointercancel=()=>{if(handle){handle=null;save()}};
+  $('#addAuto').onclick=()=>{const o=Object.keys(state.tracks).filter(k=>k!==edId);if(!o.length){toast('Import another track first');return}
+    T().automations=T().automations||[];T().automations.push({when:'start',action:'volume',target:o[0],value:30});save();renderAutos();renderGrid()};
+  $('#autos').onchange=e=>{const row=e.target.closest('.auto');if(!row)return;const a=T().automations[+row.dataset.k];a[e.target.dataset.f]=e.target.value;save();if(e.target.dataset.f==='action')renderAutos()};
+  $('#autos').onclick=e=>{if(!e.target.matches('[data-del]'))return;T().automations.splice(+e.target.closest('.auto').dataset.k,1);save();renderAutos();renderGrid()};
+  const move=dir=>{const b=boardOf(edId),k=b.tracks.indexOf(edId),j=k+dir;if(j<0||j>=b.tracks.length)return;[b.tracks[k],b.tracks[j]]=[b.tracks[j],b.tracks[k]];save();renderGrid()};
+  $('#mvL').onclick=()=>move(-1);$('#mvR').onclick=()=>move(1);
+  $('#mvB').onchange=e=>{const from=boardOf(edId),to=state.boards.find(b=>b.id===e.target.value);if(!to||to===from)return;from.tracks.splice(from.tracks.indexOf(edId),1);to.tracks.push(edId);save();render();toast('Moved to '+to.name)};
+  $('#dup').onclick=async()=>{const t=T(),id=uid(),b=boardOf(edId);state.tracks[id]=JSON.parse(JSON.stringify({...t,id,name:t.name+' copy'}));
+    buffers[id]=buffers[edId];const ab=await get('audio',edId);if(ab)await put('audio',id,ab);b.tracks.splice(b.tracks.indexOf(edId)+1,0,id);save();render();toast('Duplicated')};
+  let armed=false;
+  $('#delT').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to delete';return}
+    const id=edId;kill(id);for(const b of state.boards)b.tracks=b.tracks.filter(x=>x!==id);delete state.tracks[id];delete buffers[id];del('audio',id);
+    for(const k in state.tracks)state.tracks[k].automations=(state.tracks[k].automations||[]).filter(a=>a.target!==id);
+    save();d.close();render()};
+  d.showModal();renderAutos();requestAnimationFrame(drawWave);
+}
+function renderAutos(){const t=state.tracks[edId],others=Object.values(state.tracks).filter(x=>x.id!==edId);
+  const sel=(f,opts,v)=>`<select data-f="${f}">${opts.map(([k,l])=>`<option value="${k}" ${k===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+  $('#autos').innerHTML=(t.automations||[]).map((a,k)=>`<div class="auto" data-k="${k}">When this track
+    ${sel('when',[['start','starts'],['stop','is stopped'],['end','reaches its end']],a.when)} →
+    ${sel('action',[['play','play'],['stop','stop'],['volume','set volume of']],a.action)}
+    ${sel('target',others.map(o=>[o.id,o.name]),a.target)}
+    ${a.action==='volume'?`to <input data-f="value" type="number" min="0" max="100" value="${a.value??30}" style="width:58px">%`:''}
+    <span class="sp"></span><button type="button" data-del aria-label="Remove">✕</button></div>`).join('')
+    ||'<div class="small">Example: when a voiceover starts → set the music bed to 30%. When it ends → set it back to 100%.</div>'}
+function peaks(id,w){const key=id+':'+w;if(peaksCache[key])return peaksCache[key];const ch=buffers[id].getChannelData(0),step=Math.ceil(ch.length/w),out=new Float32Array(w);
+  for(let x=0;x<w;x++){let m=0;const s=x*step,e=Math.min(s+step,ch.length);for(let j=s;j<e;j+=8){const v=Math.abs(ch[j]);if(v>m)m=v}out[x]=m}return peaksCache[key]=out}
+function drawWave(){const c=$('#wave');if(!c||!edId)return;const b=buffers[edId],t=state.tracks[edId];if(!t)return;
+  const dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w)return;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
+  if(!b){g.fillStyle='#8b93a5';g.font='13px system-ui';g.fillText('Audio missing — delete and re-import this file',10,24);return}
+  const[i,o]=seg(t,b),D=b.duration,pk=peaks(edId,Math.floor(w));
+  for(let x=0;x<pk.length;x++){const tt=x/w*D;g.fillStyle=(tt>=i&&tt<=o)?t.color:'#3a3f4b';const ph=Math.max(1,pk[x]*h*.9);g.fillRect(x,(h-ph)/2,1,ph)}
+  g.fillStyle='#000a';g.fillRect(0,0,i/D*w,h);g.fillRect(o/D*w,0,w-o/D*w,h);
+  for(const[v,lab]of[[i,'IN'],[o,'OUT']]){const x=v/D*w,L=lab==='IN';g.fillStyle='#fff';g.fillRect(x-1,0,2,h);g.fillRect(L?x:x-24,0,24,14);g.fillStyle='#000';g.font='bold 9px system-ui';g.fillText(lab,L?x+4:x-21,10)}
+  const p=playing[edId];if(p){const x=(i+pos(p))/D*w;g.fillStyle='#ffd23d';g.fillRect(x-1,0,2,h)}
+  $('#trimV').textContent=`In ${fmt(i,1)} · Out ${fmt(o,1)} · Length ${fmt(o-i,1)}`}
+$('#trackDlg').addEventListener('close',()=>{edId=null;handle=null;render()});
+
+/* ---------- board editor ---------- */
+function openBoard(id){const b=state.boards.find(x=>x.id===id),d=$('#boardDlg');
+  d.innerHTML=`<form method="dialog" class="dlg">
+  <div class="row"><input type="text" id="bName" value="${esc(b.name)}" aria-label="Board name"><button value="x" class="pri">Done</button></div>
+  <div class="sw" id="bCol">${COLORS.map(c=>`<b style="--c:${c}" data-c="${c}" class="${c===b.color?'sel':''}"></b>`).join('')}</div>
+  <div class="row"><button type="button" id="bL">← Move</button><button type="button" id="bR">Move →</button><span class="sp"></span><button type="button" id="bDel" class="danger">Delete board</button></div>
+  <p class="small">${b.tracks.length} track${b.tracks.length===1?'':'s'} on this board.</p></form>`;
+  $('#bName').oninput=e=>{b.name=e.target.value||'Untitled';save();renderBoards()};
+  $('#bCol').onclick=e=>{const c=e.target.dataset.c;if(!c)return;b.color=c;d.querySelectorAll('#bCol b').forEach(x=>x.classList.toggle('sel',x.dataset.c===c));save();renderBoards()};
+  const mv=dir=>{const a=state.boards,k=a.indexOf(b),j=k+dir;if(j<0||j>=a.length)return;[a[k],a[j]]=[a[j],a[k]];save();renderBoards()};
+  $('#bL').onclick=()=>mv(-1);$('#bR').onclick=()=>mv(1);
+  let armed=false;
+  $('#bDel').onclick=e=>{if(state.boards.length<2){toast('You need at least one board');return}
+    if(!armed){armed=true;e.target.textContent=`Tap again — deletes ${b.tracks.length} track(s)`;return}
+    for(const id of b.tracks){kill(id);delete state.tracks[id];delete buffers[id];del('audio',id);
+      for(const k in state.tracks)state.tracks[k].automations=(state.tracks[k].automations||[]).filter(a=>a.target!==id)}
+    state.boards=state.boards.filter(x=>x!==b);state.active=state.boards[0].id;save();d.close();render()};
+  d.showModal()}
+
+/* ---------- settings ---------- */
+function openSettings(){const s=state.defaults,d=$('#setDlg');
+  d.innerHTML=`<form method="dialog" class="dlg">
+  <div class="row"><b>Settings</b><span class="sp"></span><button value="x" class="pri">Done</button></div>
+  <h3>Defaults for newly imported tracks</h3>
+  <div class="row"><label class="l">Volume</label><input type="range" id="dVol" min="0" max="100" value="${Math.round(s.volume*100)}"></div>
+  <div class="row"><label class="l">Fade in (s)</label><input type="number" id="dFi" min="0" step="0.1" value="${s.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="dFo" min="0" step="0.1" value="${s.fadeOut}"></div>
+  <div class="row"><label><input type="checkbox" id="dLoop" ${s.loop?'checked':''}> Loop</label><label><input type="checkbox" id="dSolo" ${s.solo?'checked':''}> Solo</label></div>
+  <h3>Global</h3>
+  <div class="row"><label class="l">“Fade” button length (s)</label><input type="number" id="dGf" min="0.1" step="0.5" value="${s.globalFade}"></div>
+  <h3>Keyboard</h3>
+  <p class="small">Tiles map to <kbd>1</kbd>–<kbd>0</kbd>, then <kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> in board order. <kbd>Space</kbd> stops everything, <kbd>Esc</kbd> fades everything, <kbd>[</kbd> <kbd>]</kbd> switch boards.</p>
+  <h3>Storage</h3>
+  <p class="small">${db?'Boards and audio are saved in this browser on this device only.':'Storage is unavailable here, so boards will be lost when you close the page.'}</p>
+  </form>`;
+  const S=(k,v)=>{s[k]=v;save()};
+  $('#dVol').oninput=e=>S('volume',e.target.value/100);
+  $('#dFi').onchange=e=>S('fadeIn',Math.max(0,+e.target.value||0));
+  $('#dFo').onchange=e=>S('fadeOut',Math.max(0,+e.target.value||0));
+  $('#dLoop').onchange=e=>S('loop',e.target.checked);
+  $('#dSolo').onchange=e=>S('solo',e.target.checked);
+  $('#dGf').onchange=e=>S('globalFade',Math.max(0.1,+e.target.value||3));
+  d.showModal()}
+
+/* ---------- wiring ---------- */
+$('#file').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
+$('#editBtn').onclick=()=>{editMode=!editMode;render();if(editMode)toast('Tap a tile to edit it · drag tiles to reorder')};
+$('#setBtn').onclick=openSettings;
+$('#stopBtn').onclick=stopAll;$('#fadeBtn').onclick=fadeAll;$('#pauseBtn').onclick=togglePause;
+$('#npCount').onclick=()=>{npOpen=!npOpen;renderNP()};
+$('#boards').onclick=e=>{const t=e.target.closest('button');if(!t)return;
+  if(t.hasAttribute('data-addb')){const b=newBoard('Board '+(state.boards.length+1),COLORS[(state.boards.length*3+5)%COLORS.length]);state.boards.push(b);state.active=b.id;save();render();openBoard(b.id);return}
+  const id=t.dataset.b;if(id===state.active)openBoard(id);else{state.active=id;save();render()}};
+$('#grid').onclick=e=>{const el=e.target.closest('.tile');if(!el)return;const id=el.dataset.t;if(editMode)openTrack(id);else tap(id)};
+let dragId=null;
+$('#grid').addEventListener('dragstart',e=>{const el=e.target.closest('.tile');if(!el||!editMode)return;dragId=el.dataset.t;el.classList.add('drag');try{e.dataTransfer.setData('text/plain',dragId)}catch(_){}});
+$('#grid').addEventListener('dragover',e=>{if(dragId)e.preventDefault()});
+$('#grid').addEventListener('drop',e=>{e.preventDefault();const el=e.target.closest('.tile');if(!dragId||!el)return;const b=board(),to=b.tracks.indexOf(el.dataset.t),from=b.tracks.indexOf(dragId);
+  if(from<0||to<0)return;b.tracks.splice(from,1);b.tracks.splice(to,0,dragId);save()});
+$('#grid').addEventListener('dragend',()=>{dragId=null;renderGrid()});
+$('#npList').addEventListener('input',e=>{const r=e.target.closest('.npr');if(r){r._drag=true;const p=playing[r.dataset.n];if(p)r.querySelector('.tm').textContent=fmt(e.target.value/1000*p.len)+' / '+fmt(p.len)}});
+$('#npList').addEventListener('change',e=>{const r=e.target.closest('.npr');if(!r)return;r._drag=false;const id=r.dataset.n,p=playing[id];if(p)play(id,e.target.value/1000*p.len,false)});
+document.addEventListener('keydown',e=>{
+  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;
+  if(e.code==='Space'){e.preventDefault();stopAll();return}
+  if(e.key==='Escape'){fadeAll();return}
+  if(e.key==='['||e.key===']'){const a=state.boards,k=a.indexOf(board()),j=clamp(k+(e.key===']'?1:-1),0,a.length-1);state.active=a[j].id;save();render();return}
+  const i=KEYS.indexOf(e.key.toLowerCase()),id=board().tracks[i];if(i>=0&&id){e.preventDefault();tap(id)}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)unlock()});
+
+/* ---------- boot ---------- */
+(async()=>{
+  db=await openDB();
+  const s=await get('kv','state');
+  state=(s&&s.boards&&s.boards.length)?s:defState();
+  state.defaults=Object.assign(defState().defaults,state.defaults||{});
+  render();
+  for(const id in state.tracks){const ab=await get('audio',id);if(ab){try{buffers[id]=await decode(ab.slice(0))}catch(e){}}}
+  render();
+  if(!db)toast('Storage unavailable — your boards won’t be saved');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body></html>
