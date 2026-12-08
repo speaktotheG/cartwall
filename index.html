@@ -33,6 +33,13 @@ header h1{font-size:17px;margin:0}
 .tile.play .ring{display:block}
 .tile.last .ring{background:conic-gradient(#ffd23d var(--a,1turn),#ffffff33 0)}
 .tile .meta{padding-right:42px}
+/* instant mode: tiles never scroll the page (so a scroll can't fire a sound); scroll with the lane on the right */
+body.lock .tile{touch-action:none}
+#scrollLane{position:fixed;right:0;width:46px;z-index:4;touch-action:none;display:none;background:#ffffff0a;border-left:1px solid var(--line)}
+#scrollLane .th{position:absolute;left:9px;right:9px;border-radius:9px;background:#ffffff45}
+#scrollLane .gr{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff9;font-size:14px;pointer-events:none}
+body.lock.over #scrollLane{display:block}
+body.lock.over #grid{padding-right:56px}
 .tile.sz-w,.tile.sz-b{grid-column:span 2}
 .tile.sz-h,.tile.sz-b{grid-row:span 2}
 .tile.sz-w .nm,.tile.sz-h .nm,.tile.sz-b .nm{font-size:clamp(15px,calc(var(--tile) / 5),34px)}
@@ -91,6 +98,7 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:4px;padding:0 
 </header>
 <nav id="boards"></nav>
 <main id="grid"></main>
+<div id="scrollLane" aria-label="Scroll"><div class="th"><span class="gr">⇕</span></div></div>
 <section id="np">
   <div id="npHead">
     <span id="npCount">Nothing playing</span><span class="sp"></span>
@@ -292,7 +300,7 @@ async function importFiles(files){
 }
 
 /* ---------- render ---------- */
-function render(){renderBoards();renderGrid();renderNP();
+function render(){renderBoards();renderGrid();renderNP();updateLane();
   $('#pauseBtn').textContent=paused?'▶':'⏸';$('#pauseBtn').classList.toggle('on',paused);
   $('#editBtn').classList.toggle('on',editMode);$('#editBtn').textContent=editMode?'Done':'Edit'}
 function renderBoards(){
@@ -452,8 +460,8 @@ function openSettings(){const s=state.defaults,d=$('#setDlg');
   <div class="row"><label class="l">Fade in (s)</label><input type="number" id="dFi" min="0" step="any" value="${s.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="dFo" min="0" step="any" value="${s.fadeOut}"></div>
   <div class="row"><label><input type="checkbox" id="dLoop" ${s.loop?'checked':''}> Loop</label><label><input type="checkbox" id="dSolo" ${s.solo?'checked':''}> Solo</label></div>
   <h3>Playing</h3>
-  <div class="row"><label class="l">Tiles fire</label><select id="dTap"><option value="instant" ${s.tapMode==='instant'?'selected':''}>Instantly on touch</option><option value="release" ${s.tapMode!=='instant'?'selected':''}>When you lift your finger</option></select></div>
-  <p class="small">Instant is best for tight cues. If you scroll the board and a tile fires by mistake, it is cancelled straight away.</p>
+  <div class="row"><label class="l">Tiles fire</label><select id="dTap"><option value="instant" ${s.tapMode==='instant'?'selected':''}>Instantly on touch (scroll with the right-hand strip)</option><option value="release" ${s.tapMode!=='instant'?'selected':''}>When you lift your finger (scroll anywhere)</option></select></div>
+  <p class="small">Instant: tiles fire the moment you touch them, and touching a tile never scrolls. Scroll with the strip on the right edge. Lift: scroll anywhere, but sounds fire a fraction later.</p>
   <h3>Memory</h3>
   <p class="small">Audio loaded now: <b>${Math.round(memMB())} MB</b> (this board only). Comfortable on this tablet: about ${MEM_SAFE} MB. Other boards load when you open them.</p>
   <div class="row"><label class="l">Stream tracks</label><select id="dStr">${[[0,'Never'],[30,'Longer than 30 s'],[60,'Longer than 1 min'],[120,'Longer than 2 min']].map(([v,l])=>`<option value="${v}" ${+s.streamOver===v?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -476,7 +484,7 @@ function openSettings(){const s=state.defaults,d=$('#setDlg');
   $('#bkBtn').onclick=()=>{d.close();backup()};
   $('#rsBtn').onclick=()=>{$('#rsWrap').innerHTML='<label class="btn danger" for="restoreFile">Tap again: choose file (replaces everything here)</label>'};
   $('#dStr').onchange=e=>{S('streamOver',+e.target.value);render();loadBoard()};
-  $('#dTap').onchange=e=>S('tapMode',e.target.value);
+  $('#dTap').onchange=e=>{S('tapMode',e.target.value);updateLane()};
   $('#dGf').onchange=e=>S('globalFade',Math.max(0.1,+e.target.value||3));
   d.showModal()}
 
@@ -553,6 +561,23 @@ $('#npCount').onclick=()=>{npOpen=!npOpen;renderNP()};
 $('#boards').onclick=e=>{const t=e.target.closest('button');if(!t)return;
   if(t.hasAttribute('data-addb')){const b=newBoard('Board '+(state.boards.length+1),COLORS[(state.boards.length*3+5)%COLORS.length]);state.boards.push(b);switchBoard(b.id);openBoard(b.id);return}
   const id=t.dataset.b;if(id===state.active)openBoard(id);else switchBoard(id)};
+/* scroll lane (used in instant mode) */
+const lane=$('#scrollLane'),laneTh=lane.querySelector('.th');
+function laneBox(){const top=$('header').getBoundingClientRect().bottom,bot=$('#np').getBoundingClientRect().top;return{top,h:Math.max(60,bot-top)}}
+function updateLane(){const lock=state&&state.defaults.tapMode==='instant'&&!editMode,se=document.scrollingElement,over=se.scrollHeight>innerHeight+4;
+  document.body.classList.toggle('lock',!!lock);document.body.classList.toggle('over',over);if(!lock||!over)return;
+  const b=laneBox();lane.style.top=b.top+'px';lane.style.height=b.h+'px';
+  const th=Math.max(48,b.h*innerHeight/se.scrollHeight),max=se.scrollHeight-innerHeight;
+  laneTh.style.height=th+'px';laneTh.style.top=(max>0?se.scrollTop/max:0)*(b.h-th)+'px'}
+// drag anywhere on the strip: it moves like a scrollbar thumb, without jumping to where you touched
+let laneP=null,laneY=0,laneS=0;
+lane.addEventListener('pointerdown',e=>{e.preventDefault();laneP=e.pointerId;laneY=e.clientY;laneS=document.scrollingElement.scrollTop;try{lane.setPointerCapture(e.pointerId)}catch(_){}});
+lane.addEventListener('pointermove',e=>{if(e.pointerId!==laneP)return;const b=laneBox(),se=document.scrollingElement,max=se.scrollHeight-innerHeight,
+  k=max/Math.max(40,b.h-laneTh.offsetHeight);scrollTo(0,laneS+(e.clientY-laneY)*k)});
+lane.addEventListener('pointerup',()=>{laneP=null});lane.addEventListener('pointercancel',()=>{laneP=null});
+addEventListener('scroll',updateLane,{passive:true});addEventListener('resize',updateLane);
+try{const ro=new ResizeObserver(updateLane);ro.observe(document.getElementById('grid'));ro.observe(document.getElementById('np'))}catch(e){}
+
 /* tiles: instant trigger on touch-down; press-and-hold to drag in Edit mode */
 const grid=$('#grid');let recent=null,hold=null,suppressClick=false;
 grid.addEventListener('contextmenu',e=>{if(e.target.closest('.tile'))e.preventDefault()});
