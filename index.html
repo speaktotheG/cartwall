@@ -21,10 +21,10 @@ header h1{font-size:17px;margin:0}
 #boards::-webkit-scrollbar{display:none}
 .btab{white-space:nowrap;border-left:4px solid var(--c)}
 .btab.act{background:#252b38;border-color:var(--c)}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;padding:10px 10px 230px}
-.tile{position:relative;aspect-ratio:1;border-radius:14px;background:var(--c);opacity:.5;border:none;padding:10px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:opacity .15s}
+#grid{--tile:105px;grid-auto-rows:var(--rowh,105px);display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile),1fr));gap:10px;padding:10px 10px 230px}
+.tile{position:relative;height:100%;min-height:0;border-radius:14px;background:var(--c);opacity:.5;border:none;padding:10px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:opacity .15s}
 .tile.play{opacity:1}
-.tile .nm{font-weight:650;font-size:14px;word-break:break-word;text-shadow:0 1px 2px #0007;color:#fff;padding-right:14px}
+.tile .nm{font-weight:650;font-size:clamp(12px,calc(var(--tile) / 7.5),24px);word-break:break-word;text-shadow:0 1px 2px #0007;color:#fff;padding-right:14px}
 .tile .meta{font-size:11px;color:#fffd;font-weight:600}
 .tile .key{position:absolute;top:7px;right:9px;font-size:11px;color:#fffa;font-weight:700}
 .tile .ring{position:absolute;right:8px;bottom:8px;width:36px;height:36px;border-radius:50%;background:conic-gradient(#fff var(--a,1turn),#ffffff33 0);display:none}
@@ -33,6 +33,11 @@ header h1{font-size:17px;margin:0}
 .tile.play .ring{display:block}
 .tile.last .ring{background:conic-gradient(#ffd23d var(--a,1turn),#ffffff33 0)}
 .tile .meta{padding-right:42px}
+.tile.sz-w,.tile.sz-b{grid-column:span 2}
+.tile.sz-h,.tile.sz-b{grid-row:span 2}
+.tile.sz-w .nm,.tile.sz-h .nm,.tile.sz-b .nm{font-size:clamp(15px,calc(var(--tile) / 5),34px)}
+.tile.sz-b .ring{width:56px;height:56px}.tile.sz-b .ring::after{inset:6px}.tile.sz-b .ring b{font-size:15px}
+.tile.sz-b .meta{padding-right:62px}
 .tile.edit{outline:2px dashed #fff8;outline-offset:-5px}
 .tile.lift{transform:scale(1.07);opacity:1;z-index:3;box-shadow:0 10px 28px #000c!important;transition:transform .12s}
 .empty{grid-column:1/-1;color:var(--mut);text-align:center;padding:40px 10px}
@@ -294,11 +299,14 @@ function renderBoards(){
   $('#boards').innerHTML=state.boards.map(b=>{const live=b.tracks.some(id=>playing[id]);
     return`<button class="btab ${b.id===state.active?'act':''}" style="--c:${b.color}" data-b="${b.id}">${esc(b.name)}${live?' ●':''}</button>`}).join('')
     +`<button data-addb aria-label="New board">＋</button>`}
-function renderGrid(){const b=board(),g=$('#grid');
+const TILE_SIZES={s:['Small',80],m:['Medium',105],l:['Large',150],xl:['Extra large',210]};
+function fitRows(){const g=$('#grid'),c=getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean),w=parseFloat(c[0]);if(w>0)g.style.setProperty('--rowh',w+'px')}
+try{new ResizeObserver(()=>fitRows()).observe(document.getElementById('grid'))}catch(e){addEventListener('resize',fitRows)}
+function renderGrid(){const b=board(),g=$('#grid');g.style.setProperty('--tile',(TILE_SIZES[b.size]||TILE_SIZES.m)[1]+'px');requestAnimationFrame(fitRows);
   if(!b.tracks.length){g.innerHTML=`<div class="empty">No tracks on “${esc(b.name)}” yet.<br><br><label class="btn pri" for="file">Import audio</label><p class="small">MP3, WAV, M4A, AAC… pick several at once.</p></div>`;return}
   g.innerHTML=b.tracks.map((id,i)=>{const t=state.tracks[id];if(!t)return'';const p=playing[id];
     const tags=[t.loop?'⟲ loop':'',t.solo?'solo':'',(t.automations||[]).length?'⚡':'',isStream(t)?'stream':'',t.volume>1?'+'+Math.round((t.volume-1)*100)+'%':'',t.missing?'⚠ missing':''].filter(Boolean).join(' · ');
-    return`<button class="tile ${p&&!p.stopping?'play':''} ${p&&p.finishing?'last':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}">
+    return`<button class="tile ${t.size&&t.size!=='n'?'sz-'+t.size:''} ${p&&!p.stopping?'play':''} ${p&&p.finishing?'last':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}">
       <span class="key">${(KEYS[i]||'').toUpperCase()}</span><span class="nm">${esc(t.name)}</span><span class="meta">${tags}</span><span class="ring"><b></b></span></button>`}).join('')}
 function renderNP(){const ids=Object.keys(playing);
   $('#npCount').textContent=(ids.length?`${ids.length} playing${paused?' (paused)':''}`:'Nothing playing')+(npOpen?' ▾':' ▸');
@@ -343,6 +351,7 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
   <div class="row"><label class="l">Fade in (s)</label><input type="number" id="tFi" min="0" step="any" value="${t.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="tFo" min="0" step="any" value="${t.fadeOut}"></div>
   <div class="row"><label><input type="checkbox" id="tLoop" ${t.loop?'checked':''}> Loop until stopped</label><label><input type="checkbox" id="tSolo" ${t.solo?'checked':''}> Solo (stops other tracks)</label></div>
   <div class="row"><label class="l">When tapped while looping</label><select id="tLF"><option value="0" ${!t.loopFinish?'selected':''}>Stop (with its fade-out)</option><option value="1" ${t.loopFinish?'selected':''}>Finish this loop, then stop</option></select></div>
+  <div class="row"><label class="l">Tile size</label><select id="tSize">${[['n','Normal'],['w','Wide (2 across)'],['h','Tall (2 down)'],['b','Big (2 × 2)']].map(([v,l])=>`<option value="${v}" ${(t.size||'n')===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div class="row"><label><input type="checkbox" id="tScr" ${t.scrubber?'checked':''}> Show a scrubber in the bottom bar while this plays</label></div>
   <h3>Trim — drag the in / out points</h3><canvas id="wave"></canvas>
   <div class="row small"><span id="trimV"></span><span class="sp"></span><button type="button" id="prev">▶ / ■</button><button type="button" id="trimReset">Reset</button></div>
@@ -359,6 +368,7 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
   $('#tMatch').onclick=()=>{const pk=peaksOf(T());if(!pk){toast('Waveform not ready yet');return}let m=0;for(const x of pk)if(x>m)m=x;
     if(!m){toast('This sound is silent');return}setVol(clamp(Math.round(0.9/(m/255)*20)/20,0.05,3));toast('Level set to '+Math.round(T().volume*100)+'%')};
   $('#tV100').onclick=()=>setVol(1);
+  $('#tSize').onchange=e=>{T().size=e.target.value;save();renderGrid()};
   $('#tLF').onchange=e=>{T().loopFinish=e.target.value==='1';save()};
   $('#tScr').onchange=e=>{T().scrubber=e.target.checked;save();renderNP()};
   $('#tVol').oninput=e=>{const v=e.target.value/100;T().volume=v;$('#tVolV').textContent=e.target.value+'%';renderGrid();const p=playing[edId];if(p){p.liveVol=v;p.vol.gain.setTargetAtTime(v,ctx.currentTime,.02)}save()};
@@ -417,11 +427,13 @@ function openBoard(id){const b=state.boards.find(x=>x.id===id),d=$('#boardDlg');
   d.innerHTML=`<form method="dialog" class="dlg" novalidate>
   <div class="row"><input type="text" id="bName" value="${esc(b.name)}" aria-label="Board name"><button value="x" class="pri">Done</button></div>
   <div class="sw" id="bCol">${COLORS.map(c=>`<b style="--c:${c}" data-c="${c}" class="${c===b.color?'sel':''}"></b>`).join('')}</div>
+  <div class="row"><label class="l">Tile size</label><select id="bSize">${Object.entries(TILE_SIZES).map(([k,[l]])=>`<option value="${k}" ${(b.size||'m')===k?'selected':''}>${l}</option>`).join('')}</select></div>
   <div class="row"><button type="button" id="bL">← Move</button><button type="button" id="bR">Move →</button><span class="sp"></span><button type="button" id="bDel" class="danger">Delete board</button></div>
   <p class="small">${b.tracks.length} track${b.tracks.length===1?'':'s'} on this board.</p></form>`;
   $('#bName').oninput=e=>{b.name=e.target.value||'Untitled';save();renderBoards()};
   $('#bCol').onclick=e=>{const c=e.target.dataset.c;if(!c)return;b.color=c;d.querySelectorAll('#bCol b').forEach(x=>x.classList.toggle('sel',x.dataset.c===c));save();renderBoards()};
   const mv=dir=>{const a=state.boards,k=a.indexOf(b),j=k+dir;if(j<0||j>=a.length)return;[a[k],a[j]]=[a[j],a[k]];save();renderBoards()};
+  $('#bSize').onchange=e=>{b.size=e.target.value;save();renderGrid()};
   $('#bL').onclick=()=>mv(-1);$('#bR').onclick=()=>mv(1);
   let armed=false;
   $('#bDel').onclick=e=>{if(state.boards.length<2){toast('You need at least one board');return}
