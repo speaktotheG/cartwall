@@ -27,19 +27,33 @@ header h1{font-size:17px;margin:0}
 .tile .nm{font-weight:650;font-size:14px;word-break:break-word;text-shadow:0 1px 2px #0007;color:#fff;padding-right:14px}
 .tile .meta{font-size:11px;color:#fffd;font-weight:600}
 .tile .key{position:absolute;top:7px;right:9px;font-size:11px;color:#fffa;font-weight:700}
-.tile .bar{position:absolute;left:0;bottom:0;height:4px;background:#fff;width:0}
+.tile .ring{position:absolute;right:8px;bottom:8px;width:36px;height:36px;border-radius:50%;background:conic-gradient(#fff var(--a,1turn),#ffffff33 0);display:none}
+.tile .ring::after{content:'';position:absolute;inset:4px;border-radius:50%;background:var(--c)}
+.tile .ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;z-index:1}
+.tile.play .ring{display:block}
+.tile.last .ring{background:conic-gradient(#ffd23d var(--a,1turn),#ffffff33 0)}
+.tile .meta{padding-right:42px}
 .tile.edit{outline:2px dashed #fff8;outline-offset:-5px}
 .tile.lift{transform:scale(1.07);opacity:1;z-index:3;box-shadow:0 10px 28px #000c!important;transition:transform .12s}
 .empty{grid-column:1/-1;color:var(--mut);text-align:center;padding:40px 10px}
 #np{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom));z-index:6}
 #npHead{display:flex;gap:6px;align-items:center}
 #npCount{font-size:13px;color:var(--mut);cursor:pointer}
-#npList{max-height:32vh;overflow:auto}
-.npr{display:grid;grid-template-columns:1fr auto auto;gap:2px 10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px;margin-top:6px}
-.npr .scrub{grid-column:1/-1;width:100%}
-.npr .vrow{grid-column:1/-1;display:flex;align-items:center;gap:8px}
-.npr .vrow input{flex:1}
-.npr .x{padding:4px 10px}
+#npList{max-height:40vh;overflow:auto}
+.scr{display:grid;grid-template-columns:1fr auto;gap:0 8px;align-items:center;font-size:13px;padding:6px 0;border-top:1px solid var(--line)}
+.scr .scrub{grid-column:1/-1;width:100%}
+.scr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scrgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.scrgrid .scr{font-size:11px;padding:4px 0}
+.scrgrid .scr .scrub{height:22px}
+#npMix{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;border-top:1px solid var(--line);margin-top:6px}
+#npMix:empty{display:none}
+.strip{flex:none;width:66px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.strip .nm{width:100%;font-size:11px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.strip .x{padding:2px 12px;font-size:12px}
+.fader{position:relative;width:40px;height:84px;background:#0f1115;border:1px solid var(--line);border-radius:8px;touch-action:none;cursor:ns-resize;overflow:hidden}
+.fader .ffill{position:absolute;left:0;right:0;bottom:0;background:var(--acc);opacity:.85}
+.fader .ftick{position:absolute;left:6px;right:6px;height:1px;background:#fff4}
 input[type=range]{accent-color:var(--acc);height:30px}
 dialog{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:16px;width:min(560px,96vw);max-height:90vh;padding:0}
 dialog::backdrop{background:#000b}
@@ -95,7 +109,9 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* ---------- audio ---------- */
 const ctx=new (window.AudioContext||window.webkitAudioContext)();
 try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
-const master=ctx.createGain(); master.connect(ctx.destination);
+const master=ctx.createGain(),limiter=ctx.createDynamicsCompressor();
+limiter.threshold.value=-1.5;limiter.knee.value=0;limiter.ratio.value=20;limiter.attack.value=0.002;limiter.release.value=0.15;
+master.connect(limiter);limiter.connect(ctx.destination);
 const buffers={}, playing={}, loading={};
 let state, editMode=false, paused=false, npOpen=true, edId=null;
 
@@ -123,7 +139,7 @@ const board=()=>state.boards.find(b=>b.id===state.active)||state.boards[0];
 const boardOf=id=>state.boards.find(b=>b.tracks.includes(id));
 
 function seg(t){const D=t.duration||0;const i=clamp(t.inPt||0,0,D);let o=t.outPt>0?Math.min(t.outPt,D):D;if(o<=i+0.01)o=D;return[i,o]}
-function pos(p){if(p.stream)return clamp((p.el?p.el.currentTime:0)-p.i,0,p.len);let e=ctx.currentTime-p.t0+p.offset;if(p.loop)e=e%p.len;return clamp(e,0,p.len)}
+function pos(p){if(p.stream)return clamp((p.el?p.el.currentTime:0)-p.i,0,p.len);let e=ctx.currentTime-(ctx.outputLatency||ctx.baseLatency||0)-p.t0+p.offset;if(p.loop)e=((e%p.len)+p.len)%p.len;return clamp(e,0,p.len)}
 
 /* ---------- memory: only the current board is decoded; long tracks stream ---------- */
 const MEM_SAFE=300; // MB of decoded audio that is comfortable on a 2 GB Fire HD 10
@@ -152,22 +168,22 @@ function memMB(){let b=0;for(const id in buffers){const x=buffers[id];b+=x.lengt
 function switchBoard(id){state.active=id;save();render();loadBoard()}
 
 /* ---------- engine ---------- */
-function play(id,offset=0,fresh=true){
+function play(id,offset=0,fresh=true,startAt){
   const t=state.tracks[id];if(!t)return;
   if(t.missing){toast('Audio missing for “'+t.name+'” — delete and re-import it');renderGrid();return}
-  if(isStream(t))return playStream(id,offset,fresh);
+  if(isStream(t))return playStream(id,offset,fresh,startAt);
   const buf=buffers[id];
   if(!buf){if(loading[id])return;$('#loadMsg').textContent='Loading…';loadBuf(id).then(b=>{$('#loadMsg').textContent='';if(b)play(id,offset,fresh);else{toast('Audio missing for “'+t.name+'”');renderGrid()}});return}
   if(paused)resumeAll(); else unlock();
   const keepVol=!fresh&&playing[id]?playing[id].liveVol:null;
   if(playing[id])kill(id);
-  if(t.solo&&fresh)for(const k in playing)if(k!==id)stop(k,false);
+  if(t.solo&&fresh)soloAt(id,startAt);
   const[i,o]=seg(t),len=o-i; offset=clamp(offset,0,len-0.02);
   const src=ctx.createBufferSource();src.buffer=buf;
   const env=ctx.createGain(),vol=ctx.createGain(),an=ctx.createAnalyser();an.fftSize=512;
   vol.gain.value=keepVol??t.volume;
   src.connect(env);env.connect(vol);vol.connect(an);an.connect(master);
-  const now=ctx.currentTime, rem=len-offset;
+  const now=Math.max(ctx.currentTime,startAt||0), rem=len-offset;
   const fadeOutAt=(!t.loop&&t.fadeOut>0)?Math.max(now,now+rem-t.fadeOut):Infinity;
   if(t.fadeIn>0&&offset===0){env.gain.setValueAtTime(0,now);env.gain.linearRampToValueAtTime(1,Math.min(now+t.fadeIn,fadeOutAt))}
   else env.gain.setValueAtTime(1,now);
@@ -176,26 +192,27 @@ function play(id,offset=0,fresh=true){
   else src.start(now,i+offset,rem);
   const p={src,env,vol,an,t0:now,offset,len,loop:t.loop,manual:false,stopping:false,liveVol:keepVol??t.volume,data:new Float32Array(an.fftSize)};
   playing[id]=p;
-  src.onended=()=>{if(playing[id]!==p)return;delete playing[id];if(!p.manual)fire(id,'end');render()};
-  if(fresh)fire(id,'start');
+  src.onended=()=>{if(playing[id]!==p)return;delete playing[id];if(!p.manual&&!p.endFired)fire(id,'end');render()};
+  if(fresh)fire(id,'start',startAt);
   render();
 }
 function kill(id){const p=playing[id];if(!p)return;delete playing[id];p.manual=true;if(p.stream){cleanStream(p);return}try{p.src.onended=null;p.src.stop()}catch(e){}}
 
 /* streamed playback for long tracks: plays from the file, so it barely uses memory */
 function cleanStream(p){try{p.el.pause();p.el.removeAttribute('src');p.el.load()}catch(e){}try{p.src.disconnect()}catch(e){}if(p.url)URL.revokeObjectURL(p.url)}
-function streamEnd(id,p){if(playing[id]!==p)return;delete playing[id];cleanStream(p);if(!p.manual)fire(id,'end');render()}
-async function playStream(id,offset,fresh){
+function streamEnd(id,p){if(playing[id]!==p)return;delete playing[id];cleanStream(p);if(!p.manual&&!p.endFired)fire(id,'end');render()}
+function soloAt(id,at){const go=()=>{for(const k in playing)if(k!==id)stop(k,false)};const d=at?at-ctx.currentTime:0;if(d>0.01)setTimeout(go,d*1000);else go()}
+async function playStream(id,offset,fresh,startAt){
   const t=state.tracks[id];if(paused)resumeAll();else unlock();
   const keepVol=!fresh&&playing[id]?playing[id].liveVol:null;
   if(playing[id])kill(id);
-  if(t.solo&&fresh)for(const k in playing)if(k!==id)stop(k,false);
+  if(t.solo&&fresh)soloAt(id,startAt);
   const[i,o]=seg(t),len=o-i;offset=clamp(offset,0,len-0.05);
   const el=new Audio();el.preload='auto';
   const src=ctx.createMediaElementSource(el),env=ctx.createGain(),vol=ctx.createGain(),an=ctx.createAnalyser();an.fftSize=512;
   vol.gain.value=keepVol??t.volume;src.connect(env);env.connect(vol);vol.connect(an);an.connect(master);
-  const p={stream:true,el,src,env,vol,an,i,o,len,offset,loop:t.loop,manual:false,stopping:false,fading:false,liveVol:keepVol??t.volume,data:new Float32Array(512),url:null};
-  playing[id]=p;if(fresh)fire(id,'start');render();
+  const p={stream:true,el,src,env,vol,an,i,o,len,offset,loop:t.loop,manual:false,stopping:false,fading:false,liveVol:keepVol??t.volume,data:new Float32Array(512),url:null,startAt:startAt||0};
+  playing[id]=p;if(fresh)fire(id,'start',startAt);render();
   const ab=await get('audio',id);if(playing[id]!==p)return;
   if(!ab){delete playing[id];cleanStream(p);t.missing=true;toast('Audio missing for “'+t.name+'”');render();return}
   p.url=URL.createObjectURL(new Blob([ab]));el.src=p.url;
@@ -203,6 +220,7 @@ async function playStream(id,offset,fresh){
   if(playing[id]!==p)return;
   el.loop=t.loop&&i<0.05&&o>=(el.duration||t.duration)-0.05;
   try{el.currentTime=i+offset}catch(e){}
+  const wait=(startAt||0)-ctx.currentTime;if(wait>0.01){await new Promise(r=>setTimeout(r,wait*1000));if(playing[id]!==p)return}
   const now=ctx.currentTime;
   if(t.fadeIn>0&&offset===0){env.gain.setValueAtTime(0,now);env.gain.linearRampToValueAtTime(1,now+t.fadeIn)}else env.gain.setValueAtTime(1,now);
   el.onended=()=>streamEnd(id,p);
@@ -213,8 +231,18 @@ setInterval(()=>{for(const id in playing){const p=playing[id];if(!p.stream||!p.e
   if(!p.loop&&t.fadeOut>0&&!p.fading&&!p.stopping&&p.o-ct<=t.fadeOut){p.fading=true;const g=p.env.gain,now=ctx.currentTime,v=g.value;
     g.cancelScheduledValues(now);g.setValueAtTime(v,now);g.linearRampToValueAtTime(0,now+Math.max(0.01,p.o-ct))}}},30);
 function resumeAll(){paused=false;ctx.resume().catch(()=>{});for(const id in playing){const p=playing[id];if(p.stream&&p.url&&!p.stopping)p.el.play().catch(()=>{})}}
+function cancelPending(p){for(const h of p.pending||[]){if(h.timer)clearTimeout(h.timer);
+    if(h.play){const q=playing[h.play];if(q&&(q.stream?q.startAt:q.t0)>ctx.currentTime+0.005)kill(h.play)}}p.pending=null}
+// "Finish this loop, then stop": let the current pass play out, then hand over exactly on the loop point.
+function finishLoop(id){const p=playing[id],t=state.tracks[id];if(!p||p.finishing||p.stopping)return;
+  const raw=p.stream?pos(p):(((ctx.currentTime-p.t0+p.offset)%p.len)+p.len)%p.len; // uncompensated: scheduling is in audio-clock time
+  let rem=p.len-raw;if(rem<0.03)rem+=p.len;const now=ctx.currentTime,at=now+rem;p.finishing=true;p.endFired=true;
+  if(p.stream){p.loop=false;p.el.loop=false}else{try{p.src.stop(at)}catch(e){}}
+  if(t.fadeOut>0){const g=p.env.gain,v=g.value,fs=Math.max(now,at-t.fadeOut);g.cancelScheduledValues(now);g.setValueAtTime(v,now);g.setValueAtTime(v,fs);g.linearRampToValueAtTime(0,at)}
+  p.pending=fire(id,'end',at);render()}
 function stop(id,useFade=true,fadeLen){
   const p=playing[id];if(!p||p.stopping)return;
+  if(p.pending)cancelPending(p);
   const t=state.tracks[id];const f=fadeLen!=null?fadeLen:(useFade?t.fadeOut:0);
   p.manual=true;p.stopping=true;const now=ctx.currentTime;
   if(p.stream){const end=()=>{if(playing[id]===p){delete playing[id];cleanStream(p);render()}};
@@ -223,21 +251,25 @@ function stop(id,useFade=true,fadeLen){
   else{try{p.src.stop()}catch(e){}}
   fire(id,'stop');render();
 }
-function tap(id){const p=playing[id];if(p&&!p.stopping)stop(id);else play(id)}
+function tap(id){const p=playing[id],t=state.tracks[id];
+  if(p&&!p.stopping){if(p.loop&&t&&t.loopFinish&&!p.finishing)finishLoop(id);else stop(id);return}
+  play(id)}
 function stopAll(){for(const k in playing)stop(k,false);if(paused)resumeAll();render()}
 function fadeAll(){if(paused)resumeAll();for(const k in playing)stop(k,true,state.defaults.globalFade||3)}
 async function togglePause(){if(!Object.keys(playing).length&&!paused)return;
   if(paused)resumeAll();else{paused=true;for(const id in playing){const p=playing[id];if(p.stream)p.el.pause()}await ctx.suspend()}render()}
 
-function fire(id,when){const t=state.tracks[id];if(!t)return;
+function fire(id,when,at){const t=state.tracks[id],handles=[];if(!t)return handles;
+  const delay=at?Math.max(0,at-ctx.currentTime):0;
   for(const a of t.automations||[]){
     if(a.when!==when||a.target===id||!state.tracks[a.target])continue;
-    const tp=playing[a.target];
-    if(a.action==='play'){if(!tp||tp.stopping)play(a.target)}
-    else if(a.action==='stop')stop(a.target);
-    else if(a.action==='volume'&&tp){const v=clamp((+a.value||0)/100,0,1),g=tp.vol.gain,now=ctx.currentTime;
-      tp.liveVol=v;const cur=g.value;g.cancelScheduledValues(now);g.setValueAtTime(cur,now);g.linearRampToValueAtTime(v,now+0.5)}
-  }}
+    if(a.action==='play'){const tp=playing[a.target];if(!tp||tp.stopping){play(a.target,0,true,at);handles.push({play:a.target})}continue}
+    const run=()=>{const tp=playing[a.target];
+      if(a.action==='stop')stop(a.target);
+      else if(a.action==='volume'&&tp){const v=clamp((+a.value||0)/100,0,3),g=tp.vol.gain,now=ctx.currentTime;
+        tp.liveVol=v;const cur=g.value;g.cancelScheduledValues(now);g.setValueAtTime(cur,now);g.linearRampToValueAtTime(v,now+0.5)}};
+    if(delay>0.01)handles.push({timer:setTimeout(run,delay*1000)});else run()}
+  return handles}
 
 /* ---------- import ---------- */
 async function importFiles(files){
@@ -265,24 +297,22 @@ function renderBoards(){
 function renderGrid(){const b=board(),g=$('#grid');
   if(!b.tracks.length){g.innerHTML=`<div class="empty">No tracks on “${esc(b.name)}” yet.<br><br><label class="btn pri" for="file">Import audio</label><p class="small">MP3, WAV, M4A, AAC… pick several at once.</p></div>`;return}
   g.innerHTML=b.tracks.map((id,i)=>{const t=state.tracks[id];if(!t)return'';const p=playing[id];
-    const tags=[t.loop?'⟲ loop':'',t.solo?'solo':'',(t.automations||[]).length?'⚡':'',isStream(t)?'stream':'',t.missing?'⚠ missing':''].filter(Boolean).join(' · ');
-    return`<button class="tile ${p&&!p.stopping?'play':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}">
-      <span class="key">${(KEYS[i]||'').toUpperCase()}</span><span class="nm">${esc(t.name)}</span><span class="meta">${tags}</span><span class="bar"></span></button>`}).join('')}
+    const tags=[t.loop?'⟲ loop':'',t.solo?'solo':'',(t.automations||[]).length?'⚡':'',isStream(t)?'stream':'',t.volume>1?'+'+Math.round((t.volume-1)*100)+'%':'',t.missing?'⚠ missing':''].filter(Boolean).join(' · ');
+    return`<button class="tile ${p&&!p.stopping?'play':''} ${p&&p.finishing?'last':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}">
+      <span class="key">${(KEYS[i]||'').toUpperCase()}</span><span class="nm">${esc(t.name)}</span><span class="meta">${tags}</span><span class="ring"><b></b></span></button>`}).join('')}
 function renderNP(){const ids=Object.keys(playing);
   $('#npCount').textContent=(ids.length?`${ids.length} playing${paused?' (paused)':''}`:'Nothing playing')+(npOpen?' ▾':' ▸');
-  const b=board(),list=ids.filter(id=>b.tracks.includes(id)),el=$('#npList');
+  const b=board(),list=ids.filter(id=>b.tracks.includes(id)),sc=list.filter(id=>state.tracks[id].scrubber),el=$('#npList');
   el.style.display=npOpen?'':'none';
-  el.querySelectorAll('.npr').forEach(r=>{if(!list.includes(r.dataset.n))r.remove()});
-  el.querySelectorAll('.npnote').forEach(n=>n.remove());
-  for(const id of list){let r=el.querySelector(`.npr[data-n="${id}"]`);const p=playing[id];
-    if(!r){r=document.createElement('div');r.className='npr';r.dataset.n=id;
-      r.innerHTML=`<span class="nm"></span><span class="tm small"></span><button type="button" class="x" aria-label="Stop">■</button>
-        <input class="scrub" type="range" min="0" max="1000" value="0" aria-label="Position">
-        <div class="vrow"><span class="small">Vol</span><input class="vol" type="range" min="0" max="100" aria-label="Volume"><span class="small vv"></span></div>`;
-      el.appendChild(r)}
-    r.querySelector('.nm').textContent=state.tracks[id].name+(p.stopping?' (stopping)':'');
-    if(!r._vdrag){const v=Math.round((p.liveVol??state.tracks[id].volume)*100);r.querySelector('.vol').value=v;r.querySelector('.vv').textContent=v+'%'}}
-  if(!list.length&&ids.length){const n=document.createElement('div');n.className='small npnote';n.style.paddingTop='6px';n.textContent='Playing on other boards';el.appendChild(n)}}
+  const sig=list.join(',')+'|'+sc.join(',')+'|'+(list.length?'':ids.length);
+  if(el._sig!==sig){el._sig=sig;
+    const scr=id=>`<div class="scr" data-n="${id}"><span class="nm">${esc(state.tracks[id].name)}</span><span class="tm small"></span><input class="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"></div>`;
+    el.innerHTML=(sc.length===1?scr(sc[0]):sc.length>1?`<div class="scrgrid">${sc.map(scr).join('')}</div>`:'')
+      +`<div id="npMix">${list.map(id=>`<div class="strip" data-n="${id}"><div class="fader" role="slider" aria-label="Volume"><div class="ffill"></div><div class="ftick" style="top:25%"></div><div class="ftick" style="top:50%"></div><div class="ftick" style="top:75%"></div></div><span class="small vv"></span><span class="nm">${esc(state.tracks[id].name)}</span><button type="button" class="x" aria-label="Stop">■</button></div>`).join('')}</div>`
+      +(!list.length&&ids.length?'<div class="small" style="padding-top:6px">Playing on other boards</div>':'')}
+  for(const id of list){const r=el.querySelector(`.strip[data-n="${id}"]`),p=playing[id];if(!r)continue;
+    r.querySelector('.nm').textContent=state.tracks[id].name+(p.stopping?' ◼':p.finishing?' (last)':'');
+    if(!r._vdrag)showFader(r,p.liveVol??state.tracks[id].volume)}}
 
 function fmt(s,dp=0){s=Math.max(0,s||0);const m=Math.floor(s/60),r=s-m*60;return m+':'+(dp?r.toFixed(dp).padStart(3+dp,'0'):String(Math.floor(r)).padStart(2,'0'))}
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2400)}
@@ -292,9 +322,12 @@ function frame(){
   for(const id in playing){const p=playing[id],t=state.tracks[id];if(!t)continue;
     let lv=0;try{p.an.getFloatTimeDomainData(p.data);let s=0;for(let k=0;k<p.data.length;k++)s+=p.data[k]*p.data[k];lv=Math.min(1,Math.sqrt(s/p.data.length)*4)}catch(e){}
     const el=document.querySelector(`.tile[data-t="${id}"]`);
-    if(el){el.style.boxShadow=`0 0 ${6+lv*36}px ${lv*12}px ${t.color}`;el.style.filter=`brightness(${1+lv*.45})`;el.querySelector('.bar').style.width=(pos(p)/p.len*100)+'%'}
-    const r=document.querySelector(`.npr[data-n="${id}"]`);
-    if(r&&!r._drag){r.querySelector('.scrub').value=pos(p)/p.len*1000;r.querySelector('.tm').textContent=fmt(pos(p))+' / '+fmt(p.len)}
+    const ps=pos(p),left=Math.max(0,p.len-ps);
+    if(el){el.style.boxShadow=`0 0 ${6+lv*36}px ${lv*12}px ${t.color}`;el.style.filter=`brightness(${1+lv*.45})`;
+      const ring=el.querySelector('.ring');if(ring){ring.style.setProperty('--a',(left/p.len)+'turn');
+        ring.firstChild.textContent=p.loop&&!p.finishing?'⟲':(left<100?Math.ceil(left)+'':fmt(left))}}
+    const r=document.querySelector(`.scr[data-n="${id}"]`);
+    if(r&&!r._drag){r.querySelector('.scrub').value=ps/p.len*1000;r.querySelector('.tm').textContent=fmt(ps)+' / '+fmt(p.len)}
   }
   if(edId&&playing[edId]&&$('#trackDlg').open)drawWave();
   requestAnimationFrame(frame)}
@@ -302,12 +335,15 @@ function frame(){
 /* ---------- track editor ---------- */
 let handle=null;
 function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boardOf(id);
-  d.innerHTML=`<form method="dialog" class="dlg">
+  d.innerHTML=`<form method="dialog" class="dlg" novalidate>
   <div class="row"><input type="text" id="tName" value="${esc(t.name)}" aria-label="Track name"><button value="x" class="pri">Done</button></div>
   <div class="sw" id="tCol">${COLORS.map(c=>`<b style="--c:${c}" data-c="${c}" class="${c===t.color?'sel':''}"></b>`).join('')}</div>
-  <div class="row"><label class="l">Volume</label><input type="range" id="tVol" min="0" max="100" value="${Math.round(t.volume*100)}"><span id="tVolV" class="small">${Math.round(t.volume*100)}%</span></div>
-  <div class="row"><label class="l">Fade in (s)</label><input type="number" id="tFi" min="0" step="0.1" value="${t.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="tFo" min="0" step="0.1" value="${t.fadeOut}"></div>
+  <div class="row"><label class="l">Volume</label><input type="range" id="tVol" min="0" max="300" step="5" value="${Math.round(t.volume*100)}"><span id="tVolV" class="small">${Math.round(t.volume*100)}%</span></div>
+  <div class="row small"><span>Above 100% boosts quiet sounds. A built-in limiter stops loud peaks distorting.</span><span class="sp"></span><button type="button" id="tMatch">Match level</button><button type="button" id="tV100">100%</button></div>
+  <div class="row"><label class="l">Fade in (s)</label><input type="number" id="tFi" min="0" step="any" value="${t.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="tFo" min="0" step="any" value="${t.fadeOut}"></div>
   <div class="row"><label><input type="checkbox" id="tLoop" ${t.loop?'checked':''}> Loop until stopped</label><label><input type="checkbox" id="tSolo" ${t.solo?'checked':''}> Solo (stops other tracks)</label></div>
+  <div class="row"><label class="l">When tapped while looping</label><select id="tLF"><option value="0" ${!t.loopFinish?'selected':''}>Stop (with its fade-out)</option><option value="1" ${t.loopFinish?'selected':''}>Finish this loop, then stop</option></select></div>
+  <div class="row"><label><input type="checkbox" id="tScr" ${t.scrubber?'checked':''}> Show a scrubber in the bottom bar while this plays</label></div>
   <h3>Trim — drag the in / out points</h3><canvas id="wave"></canvas>
   <div class="row small"><span id="trimV"></span><span class="sp"></span><button type="button" id="prev">▶ / ■</button><button type="button" id="trimReset">Reset</button></div>
   <h3>Automations</h3><div id="autos"></div><div><button type="button" id="addAuto">＋ Add automation</button></div>
@@ -319,7 +355,13 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
   const T=()=>state.tracks[edId];
   $('#tName').oninput=e=>{T().name=e.target.value||'Untitled';save();renderGrid()};
   $('#tCol').onclick=e=>{const c=e.target.dataset.c;if(!c)return;T().color=c;d.querySelectorAll('#tCol b').forEach(b=>b.classList.toggle('sel',b.dataset.c===c));save();renderGrid();drawWave()};
-  $('#tVol').oninput=e=>{const v=e.target.value/100;T().volume=v;$('#tVolV').textContent=e.target.value+'%';const p=playing[edId];if(p){p.liveVol=v;p.vol.gain.setTargetAtTime(v,ctx.currentTime,.02)}save()};
+  const setVol=v=>{T().volume=v;$('#tVol').value=Math.round(v*100);$('#tVolV').textContent=Math.round(v*100)+'%';const p=playing[edId];if(p){p.liveVol=v;p.vol.gain.setTargetAtTime(v,ctx.currentTime,.02)}save();renderGrid()};
+  $('#tMatch').onclick=()=>{const pk=peaksOf(T());if(!pk){toast('Waveform not ready yet');return}let m=0;for(const x of pk)if(x>m)m=x;
+    if(!m){toast('This sound is silent');return}setVol(clamp(Math.round(0.9/(m/255)*20)/20,0.05,3));toast('Level set to '+Math.round(T().volume*100)+'%')};
+  $('#tV100').onclick=()=>setVol(1);
+  $('#tLF').onchange=e=>{T().loopFinish=e.target.value==='1';save()};
+  $('#tScr').onchange=e=>{T().scrubber=e.target.checked;save();renderNP()};
+  $('#tVol').oninput=e=>{const v=e.target.value/100;T().volume=v;$('#tVolV').textContent=e.target.value+'%';renderGrid();const p=playing[edId];if(p){p.liveVol=v;p.vol.gain.setTargetAtTime(v,ctx.currentTime,.02)}save()};
   $('#tFi').onchange=e=>{T().fadeIn=Math.max(0,+e.target.value||0);save()};
   $('#tFo').onchange=e=>{T().fadeOut=Math.max(0,+e.target.value||0);save()};
   $('#tLoop').onchange=e=>{T().loop=e.target.checked;save();renderGrid()};
@@ -351,12 +393,12 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
 function renderAutos(){const t=state.tracks[edId],others=Object.values(state.tracks).filter(x=>x.id!==edId);
   const sel=(f,opts,v)=>`<select data-f="${f}">${opts.map(([k,l])=>`<option value="${k}" ${k===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
   $('#autos').innerHTML=(t.automations||[]).map((a,k)=>`<div class="auto" data-k="${k}">When this track
-    ${sel('when',[['start','starts'],['stop','is stopped'],['end','reaches its end']],a.when)} →
+    ${sel('when',[['start','starts'],['stop','is stopped'],['end','reaches its end (or finishes its last loop)']],a.when)} →
     ${sel('action',[['play','play'],['stop','stop'],['volume','set volume of']],a.action)}
     ${sel('target',others.map(o=>[o.id,o.name]),a.target)}
-    ${a.action==='volume'?`to <input data-f="value" type="number" min="0" max="100" value="${a.value??30}" style="width:58px">%`:''}
+    ${a.action==='volume'?`to <input data-f="value" type="number" min="0" max="300" value="${a.value??30}" style="width:58px">%`:''}
     <span class="sp"></span><button type="button" data-del aria-label="Remove">✕</button></div>`).join('')
-    ||'<div class="small">Example: when a voiceover starts → set the music bed to 30%. When it ends → set it back to 100%.</div>'}
+    ||'<div class="small">Example: when a voiceover starts → set the music bed to 30%. When it ends → set it back to 100%.<br>Hand-over: on a looping sound choose “Finish this loop, then stop” above, then add “reaches its end → play [next sound]”. The next sound starts exactly on the loop point.</div>'}
 function drawWave(){const c=$('#wave');if(!c||!edId)return;const t=state.tracks[edId];if(!t)return;
   const dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w)return;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
   const pk=peaksOf(t),D=t.duration;
@@ -372,7 +414,7 @@ $('#trackDlg').addEventListener('close',()=>{edId=null;handle=null;render()});
 
 /* ---------- board editor ---------- */
 function openBoard(id){const b=state.boards.find(x=>x.id===id),d=$('#boardDlg');
-  d.innerHTML=`<form method="dialog" class="dlg">
+  d.innerHTML=`<form method="dialog" class="dlg" novalidate>
   <div class="row"><input type="text" id="bName" value="${esc(b.name)}" aria-label="Board name"><button value="x" class="pri">Done</button></div>
   <div class="sw" id="bCol">${COLORS.map(c=>`<b style="--c:${c}" data-c="${c}" class="${c===b.color?'sel':''}"></b>`).join('')}</div>
   <div class="row"><button type="button" id="bL">← Move</button><button type="button" id="bR">Move →</button><span class="sp"></span><button type="button" id="bDel" class="danger">Delete board</button></div>
@@ -391,11 +433,11 @@ function openBoard(id){const b=state.boards.find(x=>x.id===id),d=$('#boardDlg');
 
 /* ---------- settings ---------- */
 function openSettings(){const s=state.defaults,d=$('#setDlg');
-  d.innerHTML=`<form method="dialog" class="dlg">
+  d.innerHTML=`<form method="dialog" class="dlg" novalidate>
   <div class="row"><b>Settings</b><span class="sp"></span><button value="x" class="pri">Done</button></div>
   <h3>Defaults for newly imported tracks</h3>
   <div class="row"><label class="l">Volume</label><input type="range" id="dVol" min="0" max="100" value="${Math.round(s.volume*100)}"></div>
-  <div class="row"><label class="l">Fade in (s)</label><input type="number" id="dFi" min="0" step="0.1" value="${s.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="dFo" min="0" step="0.1" value="${s.fadeOut}"></div>
+  <div class="row"><label class="l">Fade in (s)</label><input type="number" id="dFi" min="0" step="any" value="${s.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="dFo" min="0" step="any" value="${s.fadeOut}"></div>
   <div class="row"><label><input type="checkbox" id="dLoop" ${s.loop?'checked':''}> Loop</label><label><input type="checkbox" id="dSolo" ${s.solo?'checked':''}> Solo</label></div>
   <h3>Playing</h3>
   <div class="row"><label class="l">Tiles fire</label><select id="dTap"><option value="instant" ${s.tapMode==='instant'?'selected':''}>Instantly on touch</option><option value="release" ${s.tapMode!=='instant'?'selected':''}>When you lift your finger</option></select></div>
@@ -405,7 +447,7 @@ function openSettings(){const s=state.defaults,d=$('#setDlg');
   <div class="row"><label class="l">Stream tracks</label><select id="dStr">${[[0,'Never'],[30,'Longer than 30 s'],[60,'Longer than 1 min'],[120,'Longer than 2 min']].map(([v,l])=>`<option value="${v}" ${+s.streamOver===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <p class="small">Streamed tracks play straight from the file and use almost no memory. They start a fraction of a second later, and loops may have a tiny gap, so they suit music beds rather than quick cues. If Spotify pauses when a streamed track plays, set this to Never.</p>
   <h3>Global</h3>
-  <div class="row"><label class="l">“Fade” button length (s)</label><input type="number" id="dGf" min="0.1" step="0.5" value="${s.globalFade}"></div>
+  <div class="row"><label class="l">“Fade” button length (s)</label><input type="number" id="dGf" min="0.1" step="any" value="${s.globalFade}"></div>
   <h3>Keyboard</h3>
   <p class="small">Tiles map to <kbd>1</kbd>–<kbd>0</kbd>, then <kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> in board order. <kbd>Space</kbd> stops everything, <kbd>Esc</kbd> fades everything, <kbd>[</kbd> <kbd>]</kbd> switch boards.</p>
   <h3>Backup</h3>
@@ -533,14 +575,26 @@ grid.addEventListener('click',e=>{
   if(editMode){openTrack(id);return}
   // release-mode taps, and keyboard/switch activation (no pointer)
   if(state.defaults.tapMode!=='instant'||e.detail===0)tap(id)});
-$('#npList').addEventListener('input',e=>{const r=e.target.closest('.npr');if(!r)return;const id=r.dataset.n,p=playing[id];
-  if(e.target.classList.contains('vol')){r._vdrag=true;const v=e.target.value/100;r.querySelector('.vv').textContent=e.target.value+'%';
-    if(p){p.liveVol=v;const g=p.vol.gain;g.cancelScheduledValues(ctx.currentTime);g.setTargetAtTime(v,ctx.currentTime,.02)}return}
+$('#npList').addEventListener('input',e=>{const r=e.target.closest('.scr');if(!r)return;const p=playing[r.dataset.n];
   r._drag=true;if(p)r.querySelector('.tm').textContent=fmt(e.target.value/1000*p.len)+' / '+fmt(p.len)});
-$('#npList').addEventListener('change',e=>{const r=e.target.closest('.npr');if(!r)return;
-  if(e.target.classList.contains('vol')){r._vdrag=false;return}
+$('#npList').addEventListener('change',e=>{const r=e.target.closest('.scr');if(!r)return;
   r._drag=false;const id=r.dataset.n,p=playing[id];if(p)play(id,e.target.value/1000*p.len,false)});
-$('#npList').addEventListener('click',e=>{if(!e.target.matches('.x'))return;stop(e.target.closest('.npr').dataset.n)});
+// some tablets never send "change" after a plain tap on the bar, which froze the scrubber: always release it on lift
+['pointerup','pointercancel','touchend'].forEach(ev=>$('#npList').addEventListener(ev,e=>{const r=e.target.closest&&e.target.closest('.scr');if(r&&r._drag)setTimeout(()=>{r._drag=false},400)}));
+/* vertical volume faders: drag up/down from where you touch (no jump), double-tap resets to the track's saved volume */
+const fMax=r=>Math.max(1,state.tracks[r.dataset.n]?.volume||1);
+function showFader(r,v){const m=fMax(r);r.querySelector('.ffill').style.height=clamp(v/m,0,1)*100+'%';r.querySelector('.vv').textContent=Math.round(v*100)+'%'}
+function setLive(r,v){const p=playing[r.dataset.n];v=clamp(v,0,fMax(r));showFader(r,v);
+  if(p){p.liveVol=v;const g=p.vol.gain;g.cancelScheduledValues(ctx.currentTime);g.setTargetAtTime(v,ctx.currentTime,.02)}}
+let fdr=null;
+$('#npList').addEventListener('pointerdown',e=>{const f=e.target.closest('.fader');if(!f)return;const r=f.closest('.strip'),p=playing[r.dataset.n];if(!p)return;
+  e.preventDefault();try{f.setPointerCapture(e.pointerId)}catch(_){}
+  const now=performance.now();if(r._lastTap&&now-r._lastTap<300){r._lastTap=0;setLive(r,state.tracks[r.dataset.n].volume);return}r._lastTap=now;
+  r._vdrag=true;fdr={r,f,pid:e.pointerId,y:e.clientY,v:p.liveVol??state.tracks[r.dataset.n].volume}});
+$('#npList').addEventListener('pointermove',e=>{if(!fdr||e.pointerId!==fdr.pid)return;setLive(fdr.r,fdr.v+(fdr.y-e.clientY)/fdr.f.clientHeight*fMax(fdr.r))});
+const endFdr=e=>{if(fdr&&e.pointerId===fdr.pid){fdr.r._vdrag=false;fdr=null}};
+$('#npList').addEventListener('pointerup',endFdr);$('#npList').addEventListener('pointercancel',endFdr);
+$('#npList').addEventListener('click',e=>{if(!e.target.matches('.x'))return;stop(e.target.closest('.strip').dataset.n)});
 document.addEventListener('keydown',e=>{
   if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;
   if(e.code==='Space'){e.preventDefault();stopAll();return}
