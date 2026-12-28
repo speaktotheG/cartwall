@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cartwall">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1115">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Cartwall Soundboard</title>
 <style>
 :root{--bg:#0f1115;--panel:#181b22;--line:#2a2f3a;--txt:#e8eaf0;--mut:#8b93a5;--acc:#4f8cff;--red:#ff5a5f}
@@ -24,15 +30,35 @@ header h1{font-size:17px;margin:0}
 #grid{--tile:105px;grid-auto-rows:var(--rowh,105px);display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile),1fr));gap:10px;padding:10px 10px 230px}
 .tile{position:relative;height:100%;min-height:0;border-radius:14px;background:var(--c);opacity:.5;border:none;padding:10px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:opacity .15s}
 .tile.play{opacity:1}
-.tile .nm{font-weight:650;font-size:clamp(12px,calc(var(--tile) / 7.5),24px);word-break:break-word;text-shadow:0 1px 2px #0007;color:#fff;padding-right:14px}
-.tile .meta{font-size:11px;color:#fffd;font-weight:600}
+.tile .nm{font-weight:650;font-size:calc(var(--txt,1) * clamp(12px,calc(var(--tile) / 7.5),24px));word-break:break-word;text-shadow:0 1px 2px #0007;color:#fff;padding-right:14px}
+.tile .meta{font-size:calc(11px * var(--txt,1));color:#fffd;font-weight:600}
 .tile .key{position:absolute;top:7px;right:9px;font-size:11px;color:#fffa;font-weight:700}
 .tile .ring{position:absolute;right:8px;bottom:8px;width:36px;height:36px;border-radius:50%;background:conic-gradient(#fff var(--a,1turn),#ffffff33 0);display:none}
 .tile .ring::after{content:'';position:absolute;inset:4px;border-radius:50%;background:var(--c)}
 .tile .ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;z-index:1}
 .tile.play .ring{display:block}
 .tile.last .ring{background:conic-gradient(#ffd23d var(--a,1turn),#ffffff33 0)}
-.tile .meta{padding-right:42px}
+.tile .meta{padding-right:calc(48px * var(--txt,1))}
+.tile .hd{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile .ico{font-size:calc(var(--tile) / 4);line-height:1.05}
+.tile .note{font-size:calc(11px * var(--txt,1));color:#fffe;font-weight:500;padding-right:14px}
+.tile .dur{position:absolute;right:10px;bottom:9px;font-size:calc(11px * var(--txt,1));font-weight:700;color:#fffd}
+.tile.play .dur{display:none}
+.tile.next{outline:3px solid #ffd23d;outline-offset:-3px}
+body{--txt:1}body.txt-l{--txt:1.25;font-size:17px}body.txt-xl{--txt:1.5;font-size:19px}
+.hold{position:relative;overflow:hidden}
+.hold::before{content:'';position:absolute;inset:0;background:#ff5a5f66;transform:scaleX(0);transform-origin:left;pointer-events:none}
+.hold.holding::before{transform:scaleX(1);transition:transform var(--hold,.6s) linear}
+body.show #impBtn,body.show #editBtn,body.show #setBtn,body.show #undoBtn,body.show [data-addb]{display:none!important}
+#showBtn.on{background:#5a2330;border-color:var(--red);color:#fff}
+#goBar{display:none;gap:8px;align-items:center;padding:4px 0 8px;border-bottom:1px solid var(--line);margin-bottom:4px}
+#goBar.on{display:flex}
+#goBtn{font-size:20px;font-weight:800;padding:12px 26px;background:#2f8f46;border-color:#2f8f46;color:#fff}
+#goBtn:disabled{opacity:.4}
+#cueInfo{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fres{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.fres .dot{width:14px;height:14px;border-radius:4px;background:var(--c);flex:none}
+.fres .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* instant mode: tiles never scroll the page (so a scroll can't fire a sound); scroll with the lane on the right */
 body.lock .tile{touch-action:none}
 #scrollLane{position:fixed;right:0;width:46px;z-index:4;touch-action:none;display:none;background:#ffffff0a;border-left:1px solid var(--line)}
@@ -42,7 +68,7 @@ body.lock.over #scrollLane{display:block}
 body.lock.over #grid{padding-right:56px}
 .tile.sz-w,.tile.sz-b{grid-column:span 2}
 .tile.sz-h,.tile.sz-b{grid-row:span 2}
-.tile.sz-w .nm,.tile.sz-h .nm,.tile.sz-b .nm{font-size:clamp(15px,calc(var(--tile) / 5),34px)}
+.tile.sz-w .nm,.tile.sz-h .nm,.tile.sz-b .nm{font-size:calc(var(--txt,1) * clamp(15px,calc(var(--tile) / 5),34px))}
 .tile.sz-b .ring{width:56px;height:56px}.tile.sz-b .ring::after{inset:6px}.tile.sz-b .ring b{font-size:15px}
 .tile.sz-b .meta{padding-right:62px}
 .tile.edit{outline:2px dashed #fff8;outline-offset:-5px}
@@ -90,8 +116,11 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:4px;padding:0 
 <body>
 <header>
   <h1>Cartwall</h1><span id="loadMsg" class="small"></span><span class="sp"></span>
-  <label class="btn pri" for="file" id="impBtn">＋ Import</label>
+  <button id="undoBtn" aria-label="Undo" style="display:none">↶</button>
+  <label class="btn pri" for="file" id="impBtn" aria-label="Import">＋</label>
   <button id="editBtn">Edit</button>
+  <button id="findBtn" aria-label="Find a sound">🔍</button>
+  <button id="showBtn" class="hold" aria-label="Show mode">🔒</button>
   <button id="setBtn" aria-label="Settings">⚙</button>
   <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.aif,.aiff" multiple class="vh">
   <input type="file" id="restoreFile" accept=".zip,application/zip" class="vh">
@@ -102,18 +131,21 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:4px;padding:0 
 <section id="np">
   <div id="npHead">
     <span id="npCount">Nothing playing</span><span class="sp"></span>
-    <button id="pauseBtn">⏸</button><button id="fadeBtn">Fade</button><button id="stopBtn" class="danger">■ Stop</button>
+    <button id="pauseBtn">⏸</button><button id="fadeBtn">Fade</button><button id="stopBtn" class="danger hold">■ Stop</button>
   </div>
+  <div id="goBar"><button id="cueBack" aria-label="Previous cue">◀</button><button id="goBtn">GO</button><div id="cueInfo"></div><button id="cueReset" aria-label="Back to first cue">⟲</button></div>
   <div id="npList"></div>
 </section>
 <dialog id="trackDlg"></dialog>
 <dialog id="boardDlg"></dialog>
 <dialog id="setDlg"></dialog>
+<dialog id="findDlg"></dialog>
 <div id="busy" style="display:none;position:fixed;inset:0;background:#000b;z-index:30;align-items:center;justify-content:center"><div id="busyMsg" style="background:var(--panel);border:1px solid var(--line);padding:16px 20px;border-radius:12px"></div></div>
 
 <script>
 const COLORS=['#e5484d','#f76b15','#e2a336','#46a758','#12a594','#0090ff','#6e56cf','#d6409f','#6b7280','#8a5a3c'];
 const KEYS='1234567890qwertyuiopasdfghjklzxcvbnm';
+const APP_VERSION='2026.12.25';
 const uid=()=>Math.random().toString(36).slice(2,10);
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -121,12 +153,14 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* ---------- audio ---------- */
 const ctx=new (window.AudioContext||window.webkitAudioContext)();
-try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+// iPad/iPhone: 'ambient' plays alongside other apps (Spotify); 'playback' takes over the audio
+function applyAudioSession(){try{if(navigator.audioSession)navigator.audioSession.type=(state&&state.defaults.mixOthers===false)?'playback':'ambient'}catch(e){}}
 const master=ctx.createGain(),limiter=ctx.createDynamicsCompressor();
 limiter.threshold.value=-1.5;limiter.knee.value=0;limiter.ratio.value=20;limiter.attack.value=0.002;limiter.release.value=0.15;
 master.connect(limiter);limiter.connect(ctx.destination);
 const buffers={}, playing={}, loading={};
 let state, editMode=false, paused=false, npOpen=true, edId=null;
+const cuePos={};
 
 function unlock(){ if(ctx.state!=='running' && !paused) ctx.resume().catch(()=>{}); }
 document.addEventListener('pointerdown',unlock);
@@ -147,7 +181,7 @@ let saveT; function save(){clearTimeout(saveT);saveT=setTimeout(()=>put('kv','st
 /* ---------- model ---------- */
 const newBoard=(name,color)=>({id:uid(),name,color,tracks:[]});
 function defState(){const b=newBoard('Board 1',COLORS[5]);
-  return{boards:[b],tracks:{},active:b.id,defaults:{volume:1,fadeIn:0,fadeOut:0,loop:false,solo:false,globalFade:3,tapMode:'instant',streamOver:60}}}
+  return{boards:[b],tracks:{},active:b.id,defaults:{volume:1,fadeIn:0,fadeOut:0,loop:false,solo:false,globalFade:3,tapMode:'instant',streamOver:60,mixOthers:true,trimSilence:true,autoLevel:true,target:-16,quantUnit:'bar',textSize:'n'}}}
 const board=()=>state.boards.find(b=>b.id===state.active)||state.boards[0];
 const boardOf=id=>state.boards.find(b=>b.tracks.includes(id));
 
@@ -158,7 +192,28 @@ function pos(p){if(p.stream)return clamp((p.el?p.el.currentTime:0)-p.i,0,p.len);
 const MEM_SAFE=300; // MB of decoded audio that is comfortable on a 2 GB Fire HD 10
 const PEAK_N=600;
 const isStream=t=>state.defaults.streamOver>0&&(t.duration||0)>state.defaults.streamOver;
-function computeMeta(t,b){t.duration=b.duration;t.ch=b.numberOfChannels;const c=b.getChannelData(0),st=Math.ceil(c.length/PEAK_N),u=new Uint8Array(PEAK_N);
+/* loudness (ITU-R BS.1770 K-weighting with gating, i.e. LUFS) and where the sound really starts/ends */
+function biq(fs,shelf){const f0=shelf?1500:38,Q=shelf?Math.SQRT1_2:0.5,w=2*Math.PI*f0/fs,cw=Math.cos(w),al=Math.sin(w)/(2*Q);let b0,b1,b2,a0,a1,a2;
+  if(shelf){const A=Math.pow(10,4/40),sA=2*Math.sqrt(A)*al;b0=A*((A+1)+(A-1)*cw+sA);b1=-2*A*((A-1)+(A+1)*cw);b2=A*((A+1)+(A-1)*cw-sA);a0=(A+1)-(A-1)*cw+sA;a1=2*((A-1)-(A+1)*cw);a2=(A+1)-(A-1)*cw-sA}
+  else{b0=(1+cw)/2;b1=-(1+cw);b2=(1+cw)/2;a0=1+al;a1=-2*cw;a2=1-al}
+  return[b0/a0,b1/a0,b2/a0,a1/a0,a2/a0]}
+function analyse(b){const fs=b.sampleRate,n=b.length,step=Math.max(1,Math.round(fs*0.1)),bins=Math.ceil(n/step),E=new Float64Array(bins),S=biq(fs,true),H=biq(fs,false),thr=0.003;
+  let first=n,last=-1;
+  for(let c=0;c<b.numberOfChannels;c++){const x=b.getChannelData(c);let sx1=0,sx2=0,sy1=0,sy2=0,hx1=0,hx2=0,hy1=0,hy2=0;
+    for(let i=0;i<n;i++){const v=x[i],av=v<0?-v:v;if(av>thr){if(i<first)first=i;if(i>last)last=i}
+      const y=S[0]*v+S[1]*sx1+S[2]*sx2-S[3]*sy1-S[4]*sy2;sx2=sx1;sx1=v;sy2=sy1;sy1=y;
+      const z=H[0]*y+H[1]*hx1+H[2]*hx2-H[3]*hy1-H[4]*hy2;hx2=hx1;hx1=y;hy2=hy1;hy1=z;E[(i/step)|0]+=z*z}}
+  const blocks=[];if(bins<4)blocks.push(E.reduce((a,v)=>a+v,0)/n);else for(let k=0;k+3<bins;k++)blocks.push((E[k]+E[k+1]+E[k+2]+E[k+3])/(4*step));
+  const L=e=>-0.691+10*Math.log10(e);let j=blocks.filter(e=>e>0&&L(e)>-70);let lufs=-Infinity;
+  if(j.length){const rel=L(j.reduce((a,v)=>a+v,0)/j.length)-10;j=j.filter(e=>L(e)>rel);if(j.length)lufs=L(j.reduce((a,v)=>a+v,0)/j.length)}
+  return{lufs,start:last<0?0:first/fs,end:last<0?b.duration:(last+1)/fs}}
+function applyAnalysis(t,b){const a=analyse(b);t.lufs=isFinite(a.lufs)?Math.round(a.lufs*10)/10:null;t.sStart=a.start;t.sEnd=a.end}
+const levelFor=l=>clamp(Math.round(Math.pow(10,((state.defaults.target||-16)-l)/20)*20)/20,0.05,3);
+function trimToSound(t){if(t.sStart==null)return;t.inPt=t.sStart>0.05?Math.max(0,t.sStart-0.01):0;const o=t.sEnd+0.05;t.outPt=o<t.duration-0.05?o:0}
+async function ensureAnalysis(id){const t=state.tracks[id];if(!t)return null;if(t.lufs!==undefined&&t.sStart!==undefined)return t;
+  const had=!!buffers[id],b=await loadBuf(id);if(!b)return null;applyAnalysis(t,b);save();
+  if(!had&&!playing[id]&&(isStream(t)||!wantedIds().has(id)))delete buffers[id];return t}
+function computeMeta(t,b){t.duration=b.duration;t.ch=b.numberOfChannels;applyAnalysis(t,b);const c=b.getChannelData(0),st=Math.ceil(c.length/PEAK_N),u=new Uint8Array(PEAK_N);
   for(let x=0;x<PEAK_N;x++){let m=0;const s0=x*st,e=Math.min(s0+st,c.length);for(let j=s0;j<e;j+=16){const v=Math.abs(c[j]);if(v>m)m=v}u[x]=Math.min(255,Math.round(m*255))}
   let bin='';for(let k=0;k<u.length;k++)bin+=String.fromCharCode(u[k]);t.peaks=btoa(bin);t.missing=false}
 const peakCache={};
@@ -181,8 +236,15 @@ function memMB(){let b=0;for(const id in buffers){const x=buffers[id];b+=x.lengt
 function switchBoard(id){state.active=id;save();render();loadBoard()}
 
 /* ---------- engine ---------- */
+/* beat snap: sounds marked "snap" start on the next beat or bar of the playing music that has a tempo */
+function rawPos(p){if(p.stream)return(p.el?p.el.currentTime:0)-p.i;let e=ctx.currentTime-p.t0+p.offset;if(p.loop)e=((e%p.len)+p.len)%p.len;return e}
+function quantAt(id){let best=null,bk=null;for(const k in playing){const p=playing[k],t=state.tracks[k];if(k===id||!t||!(t.bpm>0)||p.stopping)continue;if(!best||p.startedAt>best.startedAt){best=p;bk=k}}
+  if(!best)return null;const t=state.tracks[bk],now=ctx.currentTime;if(!best.stream&&best.t0>now)return best.t0;
+  const beat=60/t.bpm,unit=state.defaults.quantUnit==='beat'?beat:beat*(t.bpb||4),ps=rawPos(best);let nb=Math.ceil((ps+0.005)/unit)*unit;
+  if(best.loop&&nb>best.len-0.001)nb=best.len;else if(!best.loop&&nb>best.len)return null;return now+(nb-ps)}
 function play(id,offset=0,fresh=true,startAt){
   const t=state.tracks[id];if(!t)return;
+  if(fresh&&startAt==null&&t.quant&&!t.missing){const q=quantAt(id);if(q)startAt=q}
   if(t.missing){toast('Audio missing for “'+t.name+'” — delete and re-import it');renderGrid();return}
   if(isStream(t))return playStream(id,offset,fresh,startAt);
   const buf=buffers[id];
@@ -203,7 +265,7 @@ function play(id,offset=0,fresh=true,startAt){
   if(fadeOutAt<Infinity){env.gain.setValueAtTime(1,fadeOutAt);env.gain.linearRampToValueAtTime(0,now+rem)}
   if(t.loop){src.loop=true;src.loopStart=i;src.loopEnd=o;src.start(now,i+offset)}
   else src.start(now,i+offset,rem);
-  const p={src,env,vol,an,t0:now,offset,len,loop:t.loop,manual:false,stopping:false,liveVol:keepVol??t.volume,data:new Float32Array(an.fftSize)};
+  const p={src,env,vol,an,t0:now,offset,len,loop:t.loop,manual:false,stopping:false,liveVol:keepVol??t.volume,startedAt:now,data:new Float32Array(an.fftSize)};
   playing[id]=p;
   src.onended=()=>{if(playing[id]!==p)return;delete playing[id];if(!p.manual&&!p.endFired)fire(id,'end');render()};
   if(fresh)fire(id,'start',startAt);
@@ -224,7 +286,7 @@ async function playStream(id,offset,fresh,startAt){
   const el=new Audio();el.preload='auto';
   const src=ctx.createMediaElementSource(el),env=ctx.createGain(),vol=ctx.createGain(),an=ctx.createAnalyser();an.fftSize=512;
   vol.gain.value=keepVol??t.volume;src.connect(env);env.connect(vol);vol.connect(an);an.connect(master);
-  const p={stream:true,el,src,env,vol,an,i,o,len,offset,loop:t.loop,manual:false,stopping:false,fading:false,liveVol:keepVol??t.volume,data:new Float32Array(512),url:null,startAt:startAt||0};
+  const p={stream:true,el,src,env,vol,an,i,o,len,offset,loop:t.loop,manual:false,stopping:false,fading:false,liveVol:keepVol??t.volume,data:new Float32Array(512),url:null,startAt:startAt||0,startedAt:Math.max(ctx.currentTime,startAt||0)};
   playing[id]=p;if(fresh)fire(id,'start',startAt);render();
   const ab=await get('audio',id);if(playing[id]!==p)return;
   if(!ab){delete playing[id];cleanStream(p);t.missing=true;toast('Audio missing for “'+t.name+'”');render();return}
@@ -293,14 +355,16 @@ async function importFiles(files){
     await put('audio',id,ab);
     const t={id,name:f.name.replace(/\.[^.]+$/,''),color:COLORS[b.tracks.length%COLORS.length],
       volume:d.volume,fadeIn:d.fadeIn,fadeOut:d.fadeOut,loop:d.loop,solo:d.solo,inPt:0,outPt:0,automations:[]};
-    computeMeta(t,buf);state.tracks[id]=t;if(!isStream(t))buffers[id]=buf;
+    computeMeta(t,buf);if(d.trimSilence)trimToSound(t);if(d.autoLevel&&t.lufs!=null)t.volume=levelFor(t.lufs);
+    state.tracks[id]=t;if(!isStream(t))buffers[id]=buf;
     b.tracks.push(id);n++;
   }catch(e){toast('Couldn’t read '+f.name)}}
   $('#loadMsg').textContent='';save();render();if(n)toast(`Added ${n} track${n>1?'s':''} to ${b.name}`);if(memMB()>MEM_SAFE)toast(`This board now holds ${Math.round(memMB())} MB of audio, above the ~${MEM_SAFE} MB safe level. Consider streaming long tracks (Settings).`)
 }
 
 /* ---------- render ---------- */
-function render(){renderBoards();renderGrid();renderNP();updateLane();
+function render(){document.body.classList.toggle('show',!!state.showMode);renderBoards();renderGrid();renderNP();renderGo();updateLane();updUndo();
+  $('#showBtn').classList.toggle('on',!!state.showMode);$('#showBtn').textContent=state.showMode?'🔓 Hold to unlock':'🔒';
   $('#pauseBtn').textContent=paused?'▶':'⏸';$('#pauseBtn').classList.toggle('on',paused);
   $('#editBtn').classList.toggle('on',editMode);$('#editBtn').textContent=editMode?'Done':'Edit'}
 function renderBoards(){
@@ -312,10 +376,12 @@ function fitRows(){const g=$('#grid'),c=getComputedStyle(g).gridTemplateColumns.
 try{new ResizeObserver(()=>fitRows()).observe(document.getElementById('grid'))}catch(e){addEventListener('resize',fitRows)}
 function renderGrid(){const b=board(),g=$('#grid');g.style.setProperty('--tile',(TILE_SIZES[b.size]||TILE_SIZES.m)[1]+'px');requestAnimationFrame(fitRows);
   if(!b.tracks.length){g.innerHTML=`<div class="empty">No tracks on “${esc(b.name)}” yet.<br><br><label class="btn pri" for="file">Import audio</label><p class="small">MP3, WAV, M4A, AAC… pick several at once.</p></div>`;return}
+  const cues=liveCues(b),nextCue=cues[cuePos[b.id]||0];
   g.innerHTML=b.tracks.map((id,i)=>{const t=state.tracks[id];if(!t)return'';const p=playing[id];
     const tags=[t.loop?'⟲ loop':'',t.solo?'solo':'',(t.automations||[]).length?'⚡':'',isStream(t)?'stream':'',t.volume>1?'+'+Math.round((t.volume-1)*100)+'%':'',t.missing?'⚠ missing':''].filter(Boolean).join(' · ');
-    return`<button class="tile ${t.size&&t.size!=='n'?'sz-'+t.size:''} ${p&&!p.stopping?'play':''} ${p&&p.finishing?'last':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}">
-      <span class="key">${(KEYS[i]||'').toUpperCase()}</span><span class="nm">${esc(t.name)}</span><span class="meta">${tags}</span><span class="ring"><b></b></span></button>`}).join('')}
+    const[si,so]=seg(t),dur=t.duration?(t.loop?'⟲ ':'')+fmt(so-si):'';
+    return`<button class="tile ${id===nextCue?'next':''} ${t.size&&t.size!=='n'?'sz-'+t.size:''} ${p&&!p.stopping?'play':''} ${p&&p.finishing?'last':''} ${editMode?'edit':''}" style="--c:${t.color}" data-t="${id}">
+      <span class="key">${(KEYS[i]||'').toUpperCase()}</span><span class="hd">${t.icon?`<span class="ico">${esc(t.icon)}</span>`:''}<span class="nm">${esc(t.name)}</span>${t.note?`<span class="note">${esc(t.note)}</span>`:''}</span><span class="meta">${tags}</span><span class="dur">${dur}</span><span class="ring"><b></b></span></button>`}).join('')}
 function renderNP(){const ids=Object.keys(playing);
   $('#npCount').textContent=(ids.length?`${ids.length} playing${paused?' (paused)':''}`:'Nothing playing')+(npOpen?' ▾':' ▸');
   const b=board(),list=ids.filter(id=>b.tracks.includes(id)),sc=list.filter(id=>state.tracks[id].scrubber),el=$('#npList');
@@ -341,7 +407,7 @@ function frame(){
     const ps=pos(p),left=Math.max(0,p.len-ps);
     if(el){el.style.boxShadow=`0 0 ${6+lv*36}px ${lv*12}px ${t.color}`;el.style.filter=`brightness(${1+lv*.45})`;
       const ring=el.querySelector('.ring');if(ring){ring.style.setProperty('--a',(left/p.len)+'turn');
-        ring.firstChild.textContent=p.loop&&!p.finishing?'⟲':(left<100?Math.ceil(left)+'':fmt(left))}}
+        ring.firstChild.textContent=(!p.stream&&p.t0>ctx.currentTime)?'•':p.loop&&!p.finishing?'⟲':(left<100?Math.ceil(left)+'':fmt(left))}}
     const r=document.querySelector(`.scr[data-n="${id}"]`);
     if(r&&!r._drag){r.querySelector('.scrub').value=ps/p.len*1000;r.querySelector('.tm').textContent=fmt(ps)+' / '+fmt(p.len)}
   }
@@ -355,14 +421,20 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
   <div class="row"><input type="text" id="tName" value="${esc(t.name)}" aria-label="Track name"><button value="x" class="pri">Done</button></div>
   <div class="sw" id="tCol">${COLORS.map(c=>`<b style="--c:${c}" data-c="${c}" class="${c===t.color?'sel':''}"></b>`).join('')}</div>
   <div class="row"><label class="l">Volume</label><input type="range" id="tVol" min="0" max="300" step="5" value="${Math.round(t.volume*100)}"><span id="tVolV" class="small">${Math.round(t.volume*100)}%</span></div>
-  <div class="row small"><span>Above 100% boosts quiet sounds. A built-in limiter stops loud peaks distorting.</span><span class="sp"></span><button type="button" id="tMatch">Match level</button><button type="button" id="tV100">100%</button></div>
+  <div class="row small"><span>Above 100% boosts quiet sounds. A built-in limiter stops loud peaks distorting.</span><span class="sp"></span><button type="button" id="tMatch">Match loudness</button><button type="button" id="tV100">100%</button></div>
   <div class="row"><label class="l">Fade in (s)</label><input type="number" id="tFi" min="0" step="any" value="${t.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="tFo" min="0" step="any" value="${t.fadeOut}"></div>
   <div class="row"><label><input type="checkbox" id="tLoop" ${t.loop?'checked':''}> Loop until stopped</label><label><input type="checkbox" id="tSolo" ${t.solo?'checked':''}> Solo (stops other tracks)</label></div>
   <div class="row"><label class="l">When tapped while looping</label><select id="tLF"><option value="0" ${!t.loopFinish?'selected':''}>Stop (with its fade-out)</option><option value="1" ${t.loopFinish?'selected':''}>Finish this loop, then stop</option></select></div>
+  <div class="row"><label class="l">Icon</label><input type="text" id="tIcon" maxlength="4" placeholder="e.g. 🎺" value="${esc(t.icon||'')}" style="width:70px;flex:none"><label class="l" style="min-width:0">Note</label><input type="text" id="tNote" maxlength="40" placeholder="Short label under the name" value="${esc(t.note||'')}"></div>
   <div class="row"><label class="l">Tile size</label><select id="tSize">${[['n','Normal'],['w','Wide (2 across)'],['h','Tall (2 down)'],['b','Big (2 × 2)']].map(([v,l])=>`<option value="${v}" ${(t.size||'n')===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div class="row"><label><input type="checkbox" id="tScr" ${t.scrubber?'checked':''}> Show a scrubber in the bottom bar while this plays</label></div>
   <h3>Trim — drag the in / out points</h3><canvas id="wave"></canvas>
-  <div class="row small"><span id="trimV"></span><span class="sp"></span><button type="button" id="prev">▶ / ■</button><button type="button" id="trimReset">Reset</button></div>
+  <div class="row small"><span id="trimV"></span><span class="sp"></span><button type="button" id="prev">▶ / ■</button><button type="button" id="trimSil">Trim silence</button><button type="button" id="trimReset">Reset</button></div>
+  <h3>Tempo &amp; beat snap</h3>
+  <div class="row"><label class="l">Tempo (BPM)</label><input type="number" id="tBpm" min="0" step="any" placeholder="none" value="${t.bpm||''}" style="width:80px"><button type="button" id="tTap">Tap tempo</button>
+    <label class="small">Beats per bar <select id="tBpb">${[2,3,4,5,6,7,8,12].map(v=>`<option ${(t.bpb||4)===v?'selected':''}>${v}</option>`).join('')}</select></label></div>
+  <div class="row"><label><input type="checkbox" id="tQuant" ${t.quant?'checked':''}> Snap to the beat: when fired, wait for the next ${state.defaults.quantUnit==='beat'?'beat':'bar'} of the music that's playing</label></div>
+  <p class="small">Give music beds a tempo; tick “snap” on stings and drops. The first beat is taken to be at the in-point, so trim the start to the first beat.</p>
   <h3>Automations</h3><div id="autos"></div><div><button type="button" id="addAuto">＋ Add automation</button></div>
   <h3>Arrange</h3>
   <div class="row"><button type="button" id="mvL">← Earlier</button><button type="button" id="mvR">Later →</button>
@@ -373,8 +445,16 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
   $('#tName').oninput=e=>{T().name=e.target.value||'Untitled';save();renderGrid()};
   $('#tCol').onclick=e=>{const c=e.target.dataset.c;if(!c)return;T().color=c;d.querySelectorAll('#tCol b').forEach(b=>b.classList.toggle('sel',b.dataset.c===c));save();renderGrid();drawWave()};
   const setVol=v=>{T().volume=v;$('#tVol').value=Math.round(v*100);$('#tVolV').textContent=Math.round(v*100)+'%';const p=playing[edId];if(p){p.liveVol=v;p.vol.gain.setTargetAtTime(v,ctx.currentTime,.02)}save();renderGrid()};
-  $('#tMatch').onclick=()=>{const pk=peaksOf(T());if(!pk){toast('Waveform not ready yet');return}let m=0;for(const x of pk)if(x>m)m=x;
-    if(!m){toast('This sound is silent');return}setVol(clamp(Math.round(0.9/(m/255)*20)/20,0.05,3));toast('Level set to '+Math.round(T().volume*100)+'%')};
+  $('#tMatch').onclick=async()=>{const id=edId;$('#tMatch').textContent='Measuring…';const t=await ensureAnalysis(id);if(edId!==id)return;$('#tMatch').textContent='Match loudness';
+    if(!t||t.lufs==null){toast('This sound is silent or missing');return}setVol(levelFor(t.lufs));toast(`Measured ${t.lufs} LUFS → volume ${Math.round(T().volume*100)}%`)};
+  $('#trimSil').onclick=async()=>{const id=edId,t=await ensureAnalysis(id);if(!t||edId!==id)return;trimToSound(t);save();drawWave();toast('Trimmed to where the sound starts and ends')};
+  $('#tIcon').oninput=e=>{T().icon=e.target.value.trim();save();renderGrid()};
+  $('#tNote').oninput=e=>{T().note=e.target.value.trim();save();renderGrid()};
+  $('#tBpm').onchange=e=>{const v=+e.target.value;T().bpm=v>0?v:0;save()};
+  $('#tBpb').onchange=e=>{T().bpb=+e.target.value;save()};
+  $('#tQuant').onchange=e=>{T().quant=e.target.checked;save()};
+  let taps=[];$('#tTap').onclick=()=>{const n=performance.now();if(taps.length&&n-taps[taps.length-1]>2000)taps=[];taps.push(n);if(taps.length>9)taps.shift();
+    if(taps.length>=3){const iv=(taps[taps.length-1]-taps[0])/(taps.length-1),bpm=Math.round(60000/iv*10)/10;T().bpm=bpm;$('#tBpm').value=bpm;save();$('#tTap').textContent='Tap ('+bpm+')'}else $('#tTap').textContent='Tap… '+taps.length};
   $('#tV100').onclick=()=>setVol(1);
   $('#tSize').onchange=e=>{T().size=e.target.value;save();renderGrid()};
   $('#tLF').onchange=e=>{T().loopFinish=e.target.value==='1';save()};
@@ -396,16 +476,16 @@ function openTrack(id){edId=id;const t=state.tracks[id],d=$('#trackDlg'),cur=boa
     T().automations=T().automations||[];T().automations.push({when:'start',action:'volume',target:o[0],value:30});save();renderAutos();renderGrid()};
   $('#autos').onchange=e=>{const row=e.target.closest('.auto');if(!row)return;const a=T().automations[+row.dataset.k];a[e.target.dataset.f]=e.target.value;save();if(e.target.dataset.f==='action')renderAutos()};
   $('#autos').onclick=e=>{if(!e.target.matches('[data-del]'))return;T().automations.splice(+e.target.closest('.auto').dataset.k,1);save();renderAutos();renderGrid()};
-  const move=dir=>{const b=boardOf(edId),k=b.tracks.indexOf(edId),j=k+dir;if(j<0||j>=b.tracks.length)return;[b.tracks[k],b.tracks[j]]=[b.tracks[j],b.tracks[k]];save();renderGrid()};
+  const move=dir=>{const b=boardOf(edId),k=b.tracks.indexOf(edId),j=k+dir;if(j<0||j>=b.tracks.length)return;snap('Move “'+T().name+'”');[b.tracks[k],b.tracks[j]]=[b.tracks[j],b.tracks[k]];save();renderGrid()};
   $('#mvL').onclick=()=>move(-1);$('#mvR').onclick=()=>move(1);
-  $('#mvB').onchange=e=>{const from=boardOf(edId),to=state.boards.find(b=>b.id===e.target.value);if(!to||to===from)return;from.tracks.splice(from.tracks.indexOf(edId),1);to.tracks.push(edId);save();render();loadBoard();toast('Moved to '+to.name)};
+  $('#mvB').onchange=e=>{const from=boardOf(edId),to=state.boards.find(b=>b.id===e.target.value);if(!to||to===from)return;snap('Move to '+to.name);from.tracks.splice(from.tracks.indexOf(edId),1);to.tracks.push(edId);save();render();loadBoard();toast('Moved to '+to.name)};
   $('#dup').onclick=async()=>{const t=T(),id=uid(),b=boardOf(edId);state.tracks[id]=JSON.parse(JSON.stringify({...t,id,name:t.name+' copy'}));
     if(buffers[edId])buffers[id]=buffers[edId];const ab=await get('audio',edId);if(ab)await put('audio',id,ab);b.tracks.splice(b.tracks.indexOf(edId)+1,0,id);save();render();toast('Duplicated')};
   let armed=false;
   $('#delT').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to delete';return}
-    const id=edId;kill(id);for(const b of state.boards)b.tracks=b.tracks.filter(x=>x!==id);delete state.tracks[id];delete buffers[id];delete peakCache[id];del('audio',id);
+    const id=edId,nm=T().name;snap('Delete “'+nm+'”');kill(id);for(const b of state.boards){b.tracks=b.tracks.filter(x=>x!==id);if(b.cues)b.cues=b.cues.filter(x=>x!==id)}delete state.tracks[id];delete buffers[id];delete peakCache[id];
     for(const k in state.tracks)state.tracks[k].automations=(state.tracks[k].automations||[]).filter(a=>a.target!==id);
-    save();d.close();render()};
+    save();d.close();render();toastAction('Deleted “'+nm+'”','Undo',undo)};
   d.showModal();renderAutos();requestAnimationFrame(drawWave);
 }
 function renderAutos(){const t=state.tracks[edId],others=Object.values(state.tracks).filter(x=>x.id!==edId);
@@ -436,40 +516,66 @@ function openBoard(id){const b=state.boards.find(x=>x.id===id),d=$('#boardDlg');
   <div class="row"><input type="text" id="bName" value="${esc(b.name)}" aria-label="Board name"><button value="x" class="pri">Done</button></div>
   <div class="sw" id="bCol">${COLORS.map(c=>`<b style="--c:${c}" data-c="${c}" class="${c===b.color?'sel':''}"></b>`).join('')}</div>
   <div class="row"><label class="l">Tile size</label><select id="bSize">${Object.entries(TILE_SIZES).map(([k,[l]])=>`<option value="${k}" ${(b.size||'m')===k?'selected':''}>${l}</option>`).join('')}</select></div>
+  <div class="row"><button type="button" id="bLevel">Level every sound on this board</button><span class="small">to ${state.defaults.target} LUFS</span></div>
+  <h3>Cue list (GO button)</h3><div id="cueRows"></div>
+  <div class="row"><select id="cueAdd"><option value="">＋ Add a sound…</option>${b.tracks.filter(id=>state.tracks[id]).map(id=>`<option value="${id}">${esc(state.tracks[id].name)}</option>`).join('')}</select><button type="button" id="cueAll">Use tile order</button><button type="button" id="cueClr">Clear</button></div>
+  <p class="small">GO plays the next cue in this list. Keys: Enter, → or Page Down = GO; ← or Page Up = back one. Most Bluetooth page-turners and foot pedals send these.</p>
   <div class="row"><button type="button" id="bL">← Move</button><button type="button" id="bR">Move →</button><span class="sp"></span><button type="button" id="bDel" class="danger">Delete board</button></div>
   <p class="small">${b.tracks.length} track${b.tracks.length===1?'':'s'} on this board.</p></form>`;
   $('#bName').oninput=e=>{b.name=e.target.value||'Untitled';save();renderBoards()};
   $('#bCol').onclick=e=>{const c=e.target.dataset.c;if(!c)return;b.color=c;d.querySelectorAll('#bCol b').forEach(x=>x.classList.toggle('sel',x.dataset.c===c));save();renderBoards()};
   const mv=dir=>{const a=state.boards,k=a.indexOf(b),j=k+dir;if(j<0||j>=a.length)return;[a[k],a[j]]=[a[j],a[k]];save();renderBoards()};
   $('#bSize').onchange=e=>{b.size=e.target.value;save();renderGrid()};
+  $('#bLevel').onclick=async()=>{snap('Level '+b.name);let k=0;const ids=b.tracks.filter(id=>state.tracks[id]);
+    for(const id of ids){$('#bLevel').textContent=`Measuring ${++k}/${ids.length}…`;const t=await ensureAnalysis(id);if(t&&t.lufs!=null){t.volume=levelFor(t.lufs);const p=playing[id];if(p){p.liveVol=t.volume;p.vol.gain.setTargetAtTime(t.volume,ctx.currentTime,.05)}}}
+    save();renderGrid();$('#bLevel').textContent='Level every sound on this board';toastAction(`Levelled ${ids.length} sounds`,'Undo',undo)};
+  const cueRows=()=>{const c=b.cues||[];$('#cueRows').innerHTML=c.map((id,k)=>state.tracks[id]?`<div class="auto" data-k="${k}">${k+1}. ${esc(state.tracks[id].name)}<span class="sp"></span><button type="button" data-up>↑</button><button type="button" data-dn>↓</button><button type="button" data-del>✕</button></div>`:'').join('')||'<div class="small">No cues yet. The GO button appears once this list has a sound in it.</div>'};
+  cueRows();
+  const cueChanged=()=>{b.cues=(b.cues||[]).filter(id=>state.tracks[id]);cuePos[b.id]=Math.min(cuePos[b.id]||0,b.cues.length);save();cueRows();render()};
+  $('#cueAdd').onchange=e=>{if(!e.target.value)return;(b.cues=b.cues||[]).push(e.target.value);e.target.value='';cueChanged()};
+  $('#cueAll').onclick=()=>{b.cues=b.tracks.slice();cuePos[b.id]=0;cueChanged()};
+  $('#cueClr').onclick=()=>{b.cues=[];cuePos[b.id]=0;cueChanged()};
+  $('#cueRows').onclick=e=>{const r=e.target.closest('.auto');if(!r)return;const k=+r.dataset.k,c=b.cues;
+    if(e.target.matches('[data-del]'))c.splice(k,1);else if(e.target.matches('[data-up]')&&k>0)[c[k-1],c[k]]=[c[k],c[k-1]];else if(e.target.matches('[data-dn]')&&k<c.length-1)[c[k+1],c[k]]=[c[k],c[k+1]];else return;cueChanged()};
   $('#bL').onclick=()=>mv(-1);$('#bR').onclick=()=>mv(1);
   let armed=false;
   $('#bDel').onclick=e=>{if(state.boards.length<2){toast('You need at least one board');return}
     if(!armed){armed=true;e.target.textContent=`Tap again — deletes ${b.tracks.length} track(s)`;return}
-    for(const id of b.tracks){kill(id);delete state.tracks[id];delete buffers[id];delete peakCache[id];del('audio',id);
+    snap('Delete board “'+b.name+'”');for(const id of b.tracks){kill(id);delete state.tracks[id];delete buffers[id];delete peakCache[id];
       for(const k in state.tracks)state.tracks[k].automations=(state.tracks[k].automations||[]).filter(a=>a.target!==id)}
-    state.boards=state.boards.filter(x=>x!==b);d.close();switchBoard(state.boards[0].id)};
+    state.boards=state.boards.filter(x=>x!==b);for(const x of state.boards)if(x.cues)x.cues=x.cues.filter(id=>state.tracks[id]);d.close();switchBoard(state.boards[0].id);toastAction('Deleted board “'+b.name+'”','Undo',undo)};
   d.showModal()}
 
 /* ---------- settings ---------- */
 function openSettings(){const s=state.defaults,d=$('#setDlg');
   d.innerHTML=`<form method="dialog" class="dlg" novalidate>
-  <div class="row"><b>Settings</b><span class="sp"></span><button value="x" class="pri">Done</button></div>
+  <div class="row"><b>Settings</b><span class="small">Version ${APP_VERSION}</span><span class="sp"></span><button value="x" class="pri">Done</button></div>
   <h3>Defaults for newly imported tracks</h3>
   <div class="row"><label class="l">Volume</label><input type="range" id="dVol" min="0" max="100" value="${Math.round(s.volume*100)}"></div>
   <div class="row"><label class="l">Fade in (s)</label><input type="number" id="dFi" min="0" step="any" value="${s.fadeIn}"><label class="l" style="min-width:0">Fade out (s)</label><input type="number" id="dFo" min="0" step="any" value="${s.fadeOut}"></div>
   <div class="row"><label><input type="checkbox" id="dLoop" ${s.loop?'checked':''}> Loop</label><label><input type="checkbox" id="dSolo" ${s.solo?'checked':''}> Solo</label></div>
+  <div class="row"><label><input type="checkbox" id="dTrim" ${s.trimSilence?'checked':''}> Trim silence at the start and end</label></div>
+  <div class="row"><label><input type="checkbox" id="dAuto" ${s.autoLevel?'checked':''}> Level loudness automatically (overrides the volume above)</label></div>
+  <h3>Loudness target</h3>
+  <div class="row"><label class="l">Level sounds to</label><select id="dTgt">${[[-23,'-23 LUFS (broadcast, quieter)'],[-18,'-18 LUFS'],[-16,'-16 LUFS (recommended)'],[-14,'-14 LUFS (loud)']].map(([v,l])=>`<option value="${v}" ${+s.target===v?'selected':''}>${l}</option>`).join('')}</select></div>
+  <p class="small">Used by automatic levelling, “Match loudness” and “Level every sound on this board”. LUFS measures how loud a sound feels, not just its peaks.</p>
   <h3>Playing</h3>
   <div class="row"><label class="l">Tiles fire</label><select id="dTap"><option value="instant" ${s.tapMode==='instant'?'selected':''}>Instantly on touch (scroll with the right-hand strip)</option><option value="release" ${s.tapMode!=='instant'?'selected':''}>When you lift your finger (scroll anywhere)</option></select></div>
   <p class="small">Instant: tiles fire the moment you touch them, and touching a tile never scrolls. Scroll with the strip on the right edge. Lift: scroll anywhere, but sounds fire a fraction later.</p>
+  <div class="row"><label class="l">Beat snap waits for</label><select id="dQ"><option value="bar" ${s.quantUnit!=='beat'?'selected':''}>The next bar</option><option value="beat" ${s.quantUnit==='beat'?'selected':''}>The next beat</option></select></div>
+  <h3>Display</h3>
+  <div class="row"><label class="l">Text size</label><select id="dTxt">${[['n','Normal'],['l','Large'],['xl','Extra large']].map(([v,l])=>`<option value="${v}" ${(s.textSize||'n')===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <h3>Memory</h3>
   <p class="small">Audio loaded now: <b>${Math.round(memMB())} MB</b> (this board only). Comfortable on this tablet: about ${MEM_SAFE} MB. Other boards load when you open them.</p>
   <div class="row"><label class="l">Stream tracks</label><select id="dStr">${[[0,'Never'],[30,'Longer than 30 s'],[60,'Longer than 1 min'],[120,'Longer than 2 min']].map(([v,l])=>`<option value="${v}" ${+s.streamOver===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <p class="small">Streamed tracks play straight from the file and use almost no memory. They start a fraction of a second later, and loops may have a tiny gap, so they suit music beds rather than quick cues. If Spotify pauses when a streamed track plays, set this to Never.</p>
+  ${navigator.audioSession?`<h3>iPad / iPhone</h3>
+  <div class="row"><label><input type="checkbox" id="dMix" ${s.mixOthers!==false?'checked':''}> Play alongside other apps (Spotify, Music)</label></div>
+  <p class="small">On: Cartwall mixes with other apps, and the iPad's mute setting silences it. Off: Cartwall pauses other apps and ignores mute.</p>`:''}
   <h3>Global</h3>
   <div class="row"><label class="l">“Fade” button length (s)</label><input type="number" id="dGf" min="0.1" step="any" value="${s.globalFade}"></div>
   <h3>Keyboard</h3>
-  <p class="small">Tiles map to <kbd>1</kbd>–<kbd>0</kbd>, then <kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> in board order. <kbd>Space</kbd> stops everything, <kbd>Esc</kbd> fades everything, <kbd>[</kbd> <kbd>]</kbd> switch boards.</p>
+  <p class="small">Tiles map to <kbd>1</kbd>–<kbd>0</kbd>, then <kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> in board order. <kbd>Space</kbd> stops everything, <kbd>Esc</kbd> fades everything, <kbd>[</kbd> <kbd>]</kbd> switch boards. With a cue list: <kbd>Enter</kbd> / <kbd>→</kbd> / <kbd>Page Down</kbd> = GO, <kbd>←</kbd> / <kbd>Page Up</kbd> = back.</p>
   <h3>Backup</h3>
   <p class="small">Saves every board, sound, setting and automation into one .zip file. Keep a copy somewhere other than this tablet.${state.lastBackup?' Last backup: '+esc(new Date(state.lastBackup).toLocaleString())+'.':' No backup yet.'}</p>
   <div class="row"><button type="button" id="bkBtn" class="pri">Back up now</button><span id="rsWrap"><button type="button" id="rsBtn">Restore from backup…</button></span></div>
@@ -484,7 +590,13 @@ function openSettings(){const s=state.defaults,d=$('#setDlg');
   $('#bkBtn').onclick=()=>{d.close();backup()};
   $('#rsBtn').onclick=()=>{$('#rsWrap').innerHTML='<label class="btn danger" for="restoreFile">Tap again: choose file (replaces everything here)</label>'};
   $('#dStr').onchange=e=>{S('streamOver',+e.target.value);render();loadBoard()};
+  if($('#dMix'))$('#dMix').onchange=e=>{S('mixOthers',e.target.checked);applyAudioSession()};
   $('#dTap').onchange=e=>{S('tapMode',e.target.value);updateLane()};
+  $('#dTrim').onchange=e=>S('trimSilence',e.target.checked);
+  $('#dAuto').onchange=e=>S('autoLevel',e.target.checked);
+  $('#dTgt').onchange=e=>S('target',+e.target.value);
+  $('#dQ').onchange=e=>S('quantUnit',e.target.value);
+  $('#dTxt').onchange=e=>{S('textSize',e.target.value);applyText();fitRows()};
   $('#dGf').onchange=e=>S('globalFade',Math.max(0.1,+e.target.value||3));
   d.showModal()}
 
@@ -493,6 +605,7 @@ let backupBusy=false;
 function showBusy(m){$('#busyMsg').textContent=m;$('#busy').style.display='flex'}
 const setBusy=m=>{$('#busyMsg').textContent=m};
 function hideBusy(){$('#busy').style.display='none'}
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
 function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC_T[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
 function audioExt(u){const s=String.fromCharCode(...u.slice(0,12));if(s.startsWith('RIFF'))return'wav';if(s.startsWith('ID3')||(u[0]===0xFF&&(u[1]&0xE0)===0xE0))return'mp3';
@@ -523,7 +636,14 @@ function makeSink(){
   return{async write(u){parts.push(u)},async finish(fname){const blob=new Blob(parts,{type:'application/zip'});
     let api=null;try{api=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){}
     if(api){hideBusy();try{await api.save({filename:fname,data:blob});return true}catch(e){if(e&&e.code==='declined')return false;throw Error(e&&e.code==='host_unavailable'?'this view can’t save files — open it in a browser or use the installed app':'saving isn’t available here ('+((e&&e.code)||'error')+')')}}
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return true}}}
+    const anchor=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return true};
+    let file=null;try{file=new File([blob],fname,{type:'application/zip'})}catch(e){}
+    if(isIOS&&file&&navigator.canShare&&navigator.canShare({files:[file]})){
+      // iOS only allows the share sheet from a tap, so ask for one
+      return await new Promise(res=>{$('#busyMsg').innerHTML='<div style="margin-bottom:10px">Backup ready.</div><button type="button" class="pri" id="bkSave">Save backup…</button> <button type="button" id="bkCancel">Cancel</button>';$('#busy').style.display='flex';
+        $('#bkCancel').onclick=()=>{hideBusy();res(false)};
+        $('#bkSave').onclick=async()=>{try{await navigator.share({files:[file]});hideBusy();res(true)}catch(e){hideBusy();res(e&&e.name==='AbortError'?false:anchor())}}})}
+    return anchor()}}}
 async function backup(){
   if(backupBusy)return;backupBusy=true;showBusy('Preparing backup…');
   try{const sink=makeSink(),enc=new TextEncoder(),cen=[],map={},used=new Set();let off=0,n=0,i=0;const ids=Object.keys(state.tracks);
@@ -554,13 +674,60 @@ async function restore(file){
 /* ---------- wiring ---------- */
 $('#file').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
 $('#restoreFile').onchange=e=>{const f=e.target.files[0];e.target.value='';const d=$('#setDlg');if(d.open)d.close();if(f)restore(f)};
+/* undo (this session): snapshot before anything destructive */
+const undoStack=[];
+function snap(label){try{undoStack.push({label,s:JSON.stringify(state)});if(undoStack.length>20)undoStack.shift()}catch(e){}updUndo()}
+function undo(){const u=undoStack.pop();if(!u)return;const s2=JSON.parse(u.s);for(const id in playing)if(!s2.tracks[id])kill(id);
+  state=s2;save();render();loadBoard();toast('Undone: '+u.label)}
+function updUndo(){const b=$('#undoBtn');if(b)b.style.display=undoStack.length?'':'none'}
+function toastAction(m,label,fn){const t=document.createElement('div');t.className='toast';t.style.display='flex';t.style.gap='10px';t.style.alignItems='center';
+  const sp=document.createElement('span');sp.textContent=m;const b=document.createElement('button');b.textContent=label;b.className='pri';b.style.padding='4px 10px';
+  b.onclick=()=>{t.remove();fn()};t.append(sp,b);document.body.appendChild(t);setTimeout(()=>t.remove(),6000)}
+$('#undoBtn').onclick=undo;
+
+/* press-and-hold buttons (Stop all; leaving Show mode) */
+function holdButton(el,ms,onDone,onShort,active=()=>true){let tm=null;el.style.setProperty('--hold',ms/1000+'s');
+  const cancel=short=>{if(!tm)return;clearTimeout(tm);tm=null;el.classList.remove('holding');if(short&&onShort)onShort()};
+  el.addEventListener('pointerdown',e=>{if(!active())return;e.preventDefault();el.classList.add('holding');tm=setTimeout(()=>{tm=null;el.classList.remove('holding');onDone()},ms)});
+  el.addEventListener('pointerup',()=>cancel(true));el.addEventListener('pointerleave',()=>cancel(false));el.addEventListener('pointercancel',()=>cancel(false));
+  el.addEventListener('contextmenu',e=>e.preventDefault())}
+holdButton($('#stopBtn'),600,stopAll,()=>toast('Hold ■ Stop to stop everything'));
+$('#stopBtn').addEventListener('click',e=>{if(e.detail===0)stopAll()}); // keyboard activation
+/* show mode: hides editing; tap 🔒 to enter, hold to leave */
+holdButton($('#showBtn'),1000,()=>{$('#showBtn')._held=true;state.showMode=false;save();render();toast('Show mode off')},()=>toast('Hold to unlock'),()=>!!state.showMode);
+$('#showBtn').addEventListener('click',()=>{if($('#showBtn')._held){$('#showBtn')._held=false;return}if(state.showMode)return;editMode=false;state.showMode=true;save();render();toast('Show mode on: editing hidden. Hold 🔓 to unlock.')});
+
+/* cue list + GO */
+function liveCues(b){return(b.cues||[]).filter(id=>state.tracks[id])}
+function renderGo(){const b=board(),c=liveCues(b),k=Math.min(cuePos[b.id]||0,c.length),bar=$('#goBar');bar.classList.toggle('on',c.length>0);if(!c.length)return;
+  const nm=id=>esc(state.tracks[id].name);
+  $('#cueInfo').innerHTML=k<c.length?`Next ${k+1}/${c.length}: <b>${nm(c[k])}</b>${k+1<c.length?' · then '+nm(c[k+1]):''}`:'End of cue list';
+  $('#goBtn').disabled=k>=c.length}
+function go(){const b=board(),c=liveCues(b),k=cuePos[b.id]||0;if(k>=c.length)return;cuePos[b.id]=k+1;play(c[k]);render()}
+function cueStep(d){const b=board(),c=liveCues(b);cuePos[b.id]=clamp((cuePos[b.id]||0)+d,0,c.length);render()}
+$('#goBtn').onclick=go;$('#cueBack').onclick=()=>cueStep(-1);$('#cueReset').onclick=()=>{cuePos[board().id]=0;render()};
+
+/* find a sound on any board */
+function openFind(){const d=$('#findDlg');
+  d.innerHTML=`<form method="dialog" class="dlg" novalidate><div class="row"><input type="text" id="fQ" placeholder="Find a sound on any board…" autocomplete="off"><button value="x" class="pri">Done</button></div><div id="fRes"></div></form>`;
+  const draw=()=>{const q=$('#fQ').value.trim().toLowerCase(),rows=[];
+    for(const b of state.boards)for(const id of b.tracks){const t=state.tracks[id];if(!t)continue;const hay=(t.name+' '+(t.note||'')+' '+(t.icon||'')+' '+b.name).toLowerCase();if(q&&!hay.includes(q))continue;rows.push([t,b])}
+    $('#fRes').innerHTML=rows.slice(0,100).map(([t,b])=>{const p=playing[t.id];return`<div class="fres" data-id="${t.id}" data-b="${b.id}"><span class="dot" style="--c:${t.color}"></span><span class="nm">${t.icon?esc(t.icon)+' ':''}${esc(t.name)} <span class="small">· ${esc(b.name)}</span></span><button type="button" data-play>${p&&!p.stopping?'■':'▶'}</button><button type="button" data-go>Open board</button></div>`}).join('')||'<div class="small">No matches.</div>'};
+  $('#fQ').oninput=draw;
+  $('#fRes').onclick=e=>{const r=e.target.closest('.fres');if(!r)return;
+    if(e.target.matches('[data-play]')){tap(r.dataset.id);setTimeout(draw,80)}
+    else if(e.target.matches('[data-go]')){d.close();if(r.dataset.b!==state.active)switchBoard(r.dataset.b)}};
+  draw();d.showModal();setTimeout(()=>$('#fQ').focus(),50)}
+$('#findBtn').onclick=openFind;
+function applyText(){const v=state.defaults.textSize||'n';document.body.classList.toggle('txt-l',v==='l');document.body.classList.toggle('txt-xl',v==='xl')}
+
 $('#editBtn').onclick=()=>{editMode=!editMode;render();if(editMode)toast('Tap a tile to edit it · press and hold, then drag, to move it')};
 $('#setBtn').onclick=openSettings;
-$('#stopBtn').onclick=stopAll;$('#fadeBtn').onclick=fadeAll;$('#pauseBtn').onclick=togglePause;
+$('#fadeBtn').onclick=fadeAll;$('#pauseBtn').onclick=togglePause;
 $('#npCount').onclick=()=>{npOpen=!npOpen;renderNP()};
 $('#boards').onclick=e=>{const t=e.target.closest('button');if(!t)return;
   if(t.hasAttribute('data-addb')){const b=newBoard('Board '+(state.boards.length+1),COLORS[(state.boards.length*3+5)%COLORS.length]);state.boards.push(b);switchBoard(b.id);openBoard(b.id);return}
-  const id=t.dataset.b;if(id===state.active)openBoard(id);else switchBoard(id)};
+  const id=t.dataset.b;if(id===state.active){if(!state.showMode)openBoard(id)}else switchBoard(id)};
 /* scroll lane (used in instant mode) */
 const lane=$('#scrollLane'),laneTh=lane.querySelector('.th');
 function laneBox(){const top=$('header').getBoundingClientRect().bottom,bot=$('#np').getBoundingClientRect().top;return{top,h:Math.max(60,bot-top)}}
@@ -597,7 +764,7 @@ grid.addEventListener('pointermove',e=>{
   const over=document.elementFromPoint(e.clientX,e.clientY),t=over&&over.closest('.tile');
   if(t&&t!==hold.el){const tiles=[...grid.querySelectorAll('.tile')],a=tiles.indexOf(hold.el),b=tiles.indexOf(t);grid.insertBefore(hold.el,a<b?t.nextSibling:t)}});
 function endHold(){if(!hold)return;clearTimeout(hold.timer);
-  if(hold.active){board().tracks=[...grid.querySelectorAll('.tile')].map(x=>x.dataset.t);save();suppressClick=true;setTimeout(()=>suppressClick=false,80);renderGrid()}
+  if(hold.active){const order=[...grid.querySelectorAll('.tile')].map(x=>x.dataset.t);if(order.join()!==board().tracks.join()){snap('Rearrange tiles');board().tracks=order}save();suppressClick=true;setTimeout(()=>suppressClick=false,80);renderGrid()}
   hold=null}
 grid.addEventListener('pointerup',endHold);
 grid.addEventListener('pointercancel',e=>{
@@ -609,7 +776,7 @@ document.addEventListener('touchmove',e=>{if(hold&&hold.active)e.preventDefault(
 grid.addEventListener('click',e=>{
   if(e.target.closest('[data-imp]'))return;
   const el=e.target.closest('.tile');if(!el||suppressClick)return;const id=el.dataset.t;
-  if(editMode){openTrack(id);return}
+  if(editMode&&!state.showMode){openTrack(id);return}
   // release-mode taps, and keyboard/switch activation (no pointer)
   if(state.defaults.tapMode!=='instant'||e.detail===0)tap(id)});
 $('#npList').addEventListener('input',e=>{const r=e.target.closest('.scr');if(!r)return;const p=playing[r.dataset.n];
@@ -636,6 +803,8 @@ document.addEventListener('keydown',e=>{
   if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;
   if(e.code==='Space'){e.preventDefault();stopAll();return}
   if(e.key==='Escape'){fadeAll();return}
+  if(liveCues(board()).length){if(['Enter','PageDown','ArrowRight','ArrowDown'].includes(e.key)){e.preventDefault();go();return}
+    if(['PageUp','ArrowLeft','ArrowUp'].includes(e.key)){e.preventDefault();cueStep(-1);return}}
   if(e.key==='['||e.key===']'){const a=state.boards,k=a.indexOf(board()),j=clamp(k+(e.key===']'?1:-1),0,a.length-1);if(a[j].id!==state.active)switchBoard(a[j].id);return}
   const i=KEYS.indexOf(e.key.toLowerCase()),id=board().tracks[i];if(i>=0&&id){e.preventDefault();tap(id)}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)unlock()});
@@ -646,11 +815,14 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)unlock()})
   const s=await get('kv','state');
   state=(s&&s.boards&&s.boards.length)?s:defState();
   state.defaults=Object.assign(defState().defaults,state.defaults||{});
+  applyAudioSession();applyText();
   render();
   // one-time upgrade: older libraries have no stored length/waveform, so read each sound once (one at a time)
   const old=Object.values(state.tracks).filter(t=>!t.duration||!t.peaks);
   if(old.length){let k=0;for(const t of old){showBusy(`Updating your library (one time only)… ${++k}/${old.length}`);await loadBuf(t.id);delete buffers[t.id]}hideBusy();save();render()}
   await loadBoard();
+  // tidy up audio left behind by deleted sounds (kept until now so Undo could bring them back)
+  try{const ks=await idb('audio','readonly',o=>o.getAllKeys());for(const k of ks||[])if(!state.tracks[k])await del('audio',k)}catch(e){}
   if(!db)toast('Storage unavailable — your boards won’t be saved');
   requestAnimationFrame(frame);
 })();
